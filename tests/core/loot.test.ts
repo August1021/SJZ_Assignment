@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isItemId } from '../../src/data/items';
-import { LOOT_TABLES } from '../../src/data/lootTables';
+import { getItemDef, isItemId } from '../../src/data/items';
+import { BASE_LOOT_TABLES, getLootTable, LOOT_TABLES } from '../../src/data/lootTables';
 import type { LootEntry, LootTable } from '../../src/data/lootTables';
 import { createRng } from '../../src/core/rng';
 import { pickWeighted, rollCorpse, rollLoot, rollLootTable } from '../../src/core/loot';
@@ -424,5 +424,139 @@ describe('core/loot: rollCorpse', () => {
 
   it('throws for unknown kinds/tables', () => {
     expect(() => rollCorpse('dragon', createRng(1))).toThrow(/unknown enemy kind or loot table/i);
+  });
+});
+
+function expectedGrossValue(table: LootTable): number {
+  const totalWeight = table.entries.reduce((s, e) => s + e.weight, 0);
+  const perPick =
+    totalWeight <= 0
+      ? 0
+      : table.entries.reduce(
+          (s, e) => s + e.weight * (getItemDef(e.itemId).value * ((e.min + e.max) / 2)),
+          0,
+        ) / totalWeight;
+  const avgRolls = (table.rolls[0] + table.rolls[1]) / 2;
+  const guaranteedValue = (table.guaranteed ?? []).reduce(
+    (s, g) => s + getItemDef(g.itemId).value * g.count,
+    0,
+  );
+  return perPick * avgRolls + guaranteedValue;
+}
+
+function meanGrossValue(tableId: string, samples: number, seedPrefix: string): number {
+  const rng = createRng(seedPrefix);
+  let total = 0;
+  for (let i = 0; i < samples; i += 1) {
+    for (const drop of rollLoot(tableId, rng)) {
+      total += getItemDef(drop.itemId).value * drop.count;
+    }
+  }
+  return total / samples;
+}
+
+describe('v1.1 loot tiers, keycaches and new corpses', () => {
+  const containerTargets: Record<string, [number, number, number]> = {
+    1: [90, 241, 679],
+    2: [132, 303, 687],
+    3: [146, 395, 751],
+    4: [192, 423, 878],
+    5: [265, 445, 986],
+  };
+
+  it('keeps the six v1.0 tables identical in weights/rolls/guaranteed', () => {
+    const baseIds = ['crate', 'cabinet', 'safe', 'corpse_raider', 'corpse_guard', 'corpse_elite'];
+    expect(BASE_LOOT_TABLES.crate.entries).toEqual(LOOT_TABLES.crate.entries);
+    expect(BASE_LOOT_TABLES.cabinet.rolls).toEqual(LOOT_TABLES.cabinet.rolls);
+    expect(BASE_LOOT_TABLES.safe.guaranteed).toEqual(LOOT_TABLES.safe.guaranteed);
+    expect(Object.keys(LOOT_TABLES).slice(0, 6).sort()).toEqual([...baseIds].sort());
+  });
+
+  it('exposes 12 tier tables whose id matches their key and whose rolls match the base table', () => {
+    for (const kind of ['crate', 'cabinet', 'safe'] as const) {
+      for (const tier of [2, 3, 4, 5]) {
+        const id = `${kind}_t${tier}`;
+        const table: LootTable = LOOT_TABLES[id as keyof typeof LOOT_TABLES];
+        expect(table.id).toBe(id);
+        expect(table.rolls).toEqual(LOOT_TABLES[kind].rolls);
+        // Every base entry is preserved (in prefix order).
+        expect(table.entries.slice(0, LOOT_TABLES[kind].entries.length)).toEqual(
+          LOOT_TABLES[kind].entries,
+        );
+        expect(table.guaranteed ?? []).toEqual(
+          'guaranteed' in LOOT_TABLES[kind] ? LOOT_TABLES[kind].guaranteed : [],
+        );
+      }
+    }
+  });
+
+  it('lands container gross values inside ±15% of the design D1–D5 targets and never regresses', () => {
+    const kinds = ['crate', 'cabinet', 'safe'] as const;
+    for (const [tier, targets] of Object.entries(containerTargets)) {
+      kinds.forEach((kind, index) => {
+        const id = Number(tier) === 1 ? kind : `${kind}_t${tier}`;
+        const expected = expectedGrossValue(getLootTable(id));
+        const target = targets[index]!;
+        expect(expected).toBeGreaterThanOrEqual(target * 0.85);
+        expect(expected).toBeLessThanOrEqual(target * 1.15);
+        const sampled = meanGrossValue(id, 4000, `tier-mean-${id}`);
+        expect(sampled).toBeGreaterThanOrEqual(target * 0.85);
+        expect(sampled).toBeLessThanOrEqual(target * 1.15);
+      });
+      const c = expectedGrossValue(getLootTable(Number(tier) === 1 ? 'crate' : `crate_t${tier}`));
+      const b = expectedGrossValue(
+        getLootTable(Number(tier) === 1 ? 'cabinet' : `cabinet_t${tier}`),
+      );
+      const s = expectedGrossValue(getLootTable(Number(tier) === 1 ? 'safe' : `safe_t${tier}`));
+      expect(b).toBeGreaterThan(c);
+      expect(s).toBeGreaterThanOrEqual(c);
+      expect(s).toBeGreaterThan(b);
+    }
+    // Higher tiers never have a lower expected container value than lower tiers.
+    const idFor = (kind: string, t: number): string => (t === 1 ? kind : `${kind}_t${t}`);
+    for (const kind of kinds) {
+      for (let tier = 2; tier <= 5; tier += 1) {
+        const prev = getLootTable(idFor(kind, tier - 1));
+        const curr = getLootTable(idFor(kind, tier));
+        expect(expectedGrossValue(curr)).toBeGreaterThanOrEqual(expectedGrossValue(prev));
+      }
+    }
+  });
+
+  it('guarantees keycards in keycache tables and varies other drops across seeds', () => {
+    for (const [tableId, cardId] of [
+      ['keycache_amber', 'keycard_amber'],
+      ['keycache_cobalt', 'keycard_cobalt'],
+    ] as const) {
+      const outcomes = new Set<string>();
+      for (let seed = 0; seed < 100; seed += 1) {
+        const drops = rollLoot(tableId, createRng(seed));
+        const cards = drops.filter((d) => d.itemId === cardId);
+        expect(cards).toHaveLength(1);
+        expect(cards[0]!.count).toBe(1);
+        outcomes.add(
+          JSON.stringify(
+            drops.filter((d) => d.itemId !== cardId).map((d) => `${d.itemId}:${d.count}`),
+          ),
+        );
+      }
+      expect(outcomes.size).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('prices corpse_scavenger below raider and sentinel between guard and elite', () => {
+    const scav = meanGrossValue('corpse_scavenger', 20_000, 'scavenger-mean');
+    const raider = meanGrossValue('corpse_raider', 20_000, 'raider-mean');
+    const guard = meanGrossValue('corpse_guard', 20_000, 'guard-mean');
+    const sentinel = meanGrossValue('corpse_sentinel', 20_000, 'sentinel-mean');
+    const elite = meanGrossValue('corpse_elite', 20_000, 'elite-mean');
+
+    expect(scav).toBeLessThan(raider);
+    expect(sentinel).toBeGreaterThan(guard);
+    expect(sentinel).toBeLessThan(elite);
+    expect(scav).toBeGreaterThan(40);
+    expect(scav).toBeLessThan(70);
+    expect(sentinel).toBeGreaterThan(633 * 0.85);
+    expect(sentinel).toBeLessThan(633 * 1.15);
   });
 });

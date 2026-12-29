@@ -36,9 +36,12 @@ function emptySave(money = 0): SaveData {
       ammo: {},
       medical: {},
       throwable: {},
+      tools: {},
     },
     stats: { raids: 0, extracts: 0, deaths: 0, timeouts: 0, kills: 0, lootValue: 0 },
     settings: { muted: false, tutorialSeen: false },
+    weaponMods: {},
+    collection: {},
   };
 }
 
@@ -302,11 +305,49 @@ describe('core/economy: sellItem', () => {
 describe('core/economy: starter kit eligibility and grant', () => {
   it('exposes a shop stock and a money threshold tied to the cheapest weapon', () => {
     expect([...SHOP_STOCK].sort()).toEqual(
-      ['ammo_pistol', 'ammo_rifle', 'armor_light', 'med_bandage', 'weapon_pistol'].sort(),
+      [
+        'ammo_556',
+        'ammo_heavy',
+        'ammo_pistol',
+        'ammo_rifle',
+        'ammo_shell',
+        'armor_light',
+        'armor_medium',
+        'armor_scout',
+        'att_ext_mag',
+        'att_foregrip',
+        'att_light_stock',
+        'att_red_dot',
+        'lockpick',
+        'med_bandage',
+        'med_spray',
+        'weapon_carbine',
+        'weapon_pistol',
+        'weapon_revolver',
+        'weapon_shotgun',
+      ].sort(),
     );
+    expect(SHOP_STOCK).toHaveLength(19);
+    expect(new Set(SHOP_STOCK).size).toBe(19);
+    // Old 5 listings stay first and in their original order.
+    expect(SHOP_STOCK.slice(0, 5)).toEqual([
+      'weapon_pistol',
+      'armor_light',
+      'ammo_pistol',
+      'ammo_rifle',
+      'med_bandage',
+    ]);
     for (const itemId of SHOP_STOCK) expect(isItemId(itemId)).toBe(true);
     expect(STARTER_KIT_MAX_MONEY).toBe(buyPrice('weapon_pistol'));
     expect(STARTER_KIT_MAX_MONEY).toBe(180);
+  });
+
+  it('never lets batch buy-then-sell at counts 1/5/24 turn a profit for any shop item', () => {
+    for (const id of SHOP_STOCK) {
+      for (const count of [1, 5, 24]) {
+        expect(sellValue(id, count)).toBeLessThan(buyPrice(id, count));
+      }
+    }
   });
 
   it('allows claim only when total wealth is below the cheapest weapon price', () => {
@@ -507,11 +548,58 @@ describe('core/economy: cloneSaveData', () => {
     expect(copy.stats).not.toBe(save.stats);
     expect(copy.settings).not.toBe(save.settings);
 
+    save.weaponMods = { 'pistol-stack': { sight: 'att-uid' } };
+    save.collection = { col_rail_ticket: true };
+    const withMods = cloneSaveData(save);
+    expect(withMods).toEqual(save);
+    expect(withMods.weaponMods).not.toBe(save.weaponMods);
+    expect(withMods.weaponMods['pistol-stack']).not.toBe(save.weaponMods['pistol-stack']);
+    expect(withMods.collection).not.toBe(save.collection);
+    withMods.weaponMods['pistol-stack']!.sight = 'other';
+    withMods.collection.col_city_seal = true;
+    expect(save.weaponMods['pistol-stack']!.sight).toBe('att-uid');
+    expect(save.collection).toEqual({ col_rail_ticket: true });
+
     copy.money = 1;
     copy.stats.kills = 99;
     (copy.loadout.ammo as Record<string, number>).ammo_pistol = 0;
     expect(save.money).toBe(250);
     expect(save.stats.kills).toBe(3);
     expect(save.loadout.ammo.ammo_pistol).toBe(24);
+  });
+});
+
+describe('core/economy: attachments cannot be sold while mounted', () => {
+  it('blocks selling a weapon with attachments or an installed attachment, and unblocks after detach', async () => {
+    const { attachMod, detachMod, isSellBlockedByMods } =
+      await import('../../src/core/attachments');
+    const { addItemToGrid: add } = await import('../../src/core/inventory');
+    const base = emptySave(0);
+    add(base.stash, 'weapon_assault', 1, () => 'w-assault');
+    add(base.stash, 'att_red_dot', 1, () => 'att-1');
+
+    expect(isSellBlockedByMods(base, 'w-assault')).toBe(false);
+    const attached = attachMod(base, 'w-assault', 'att-1');
+    expect(attached.ok).toBe(true);
+    if (!attached.ok) return;
+    const save = attached.save;
+
+    const before = JSON.stringify(save);
+    expect(isSellBlockedByMods(save, 'w-assault')).toBe(true);
+    expect(isSellBlockedByMods(save, 'att-1')).toBe(true);
+    expect(sellItem(save, 'w-assault')).toBeNull();
+    expect(sellItem(save, 'weapon_assault')).toBeNull();
+    expect(sellItem(save, 'att-1')).toBeNull();
+    expect(JSON.stringify(save)).toBe(before);
+
+    const detached = detachMod(save, 'w-assault', 'sight');
+    expect(detached.ok).toBe(true);
+    if (!detached.ok) return;
+    expect(isSellBlockedByMods(detached.save, 'w-assault')).toBe(false);
+    const soldWeapon = sellItem(detached.save, 'w-assault');
+    const soldAtt = sellItem(soldWeapon ?? detached.save, 'att-1');
+    expect(soldWeapon).not.toBeNull();
+    expect(soldAtt).not.toBeNull();
+    expect(soldAtt!.money).toBe(sellValue('weapon_assault', 1) + sellValue('att_red_dot', 1));
   });
 });

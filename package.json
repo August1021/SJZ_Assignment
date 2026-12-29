@@ -1,6 +1,6 @@
 {
   "name": "sjz-assignment",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "SJZ — 2D 俯视角搜刮-战斗-撤离游戏（Phaser 4 + TypeScript 7 + Vite 8，单文件离线发布）",
   "type": "module",

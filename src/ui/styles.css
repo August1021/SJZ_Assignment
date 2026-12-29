@@ -2428,3 +2428,420 @@
 .toast-bad .toast-dot {
   color: var(--danger);
 }
+
+/* ── v1.1 mission selection, gunsmith and collection ─────────────────────── */
+
+.mission-strip {
+  flex: none;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 5px 8px;
+  padding: 5px 8px;
+}
+
+.mission-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.mission-label strong {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.mission-label small {
+  font-size: 10px;
+}
+
+.mission-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.map-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 4px 6px;
+  border: 1px solid var(--wall);
+  border-left-width: 3px;
+  background: rgba(11, 14, 19, 0.62);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-card:hover {
+  border-color: var(--mid);
+  background: rgba(28, 34, 44, 0.9);
+}
+
+.map-card.selected {
+  border-color: var(--cyan);
+  border-left-color: var(--cyan);
+  box-shadow: inset 0 0 0 1px rgba(47, 196, 255, 0.22);
+  background: rgba(47, 196, 255, 0.1);
+}
+
+.map-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.map-card-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.map-stars {
+  flex: none;
+  color: var(--gold);
+  font-size: 9px;
+  letter-spacing: -1px;
+}
+
+.map-card-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.map-detail {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 17px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-detail > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-warning {
+  flex: none;
+  color: var(--gold);
+}
+
+.shop-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.shop-row {
+  min-height: 40px;
+}
+
+.shop-tip {
+  flex: none;
+}
+
+.item-kind-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border: 1px solid var(--wall);
+  background: rgba(28, 34, 44, 0.8);
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.item-kind-tag:empty {
+  display: none;
+}
+
+.item-kind-tag.kind-collectible {
+  border-color: rgba(242, 178, 51, 0.5);
+  color: var(--gold);
+}
+
+.hud-prompt.unavailable {
+  border-color: rgba(226, 69, 60, 0.55);
+  color: #ffd2ce;
+}
+
+.hud-channel[data-kind='unlock'] {
+  border-color: rgba(242, 178, 51, 0.45);
+}
+
+.hud-channel[data-kind='unlock'] .fill-channel,
+.hud-channel[data-kind='unlock'] .fill {
+  background: var(--gold);
+}
+
+.gunsmith-panel {
+  width: 908px;
+  height: 580px;
+}
+
+.gunsmith-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 190px 310px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.gunsmith-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border: 1px solid var(--wall);
+  background: rgba(11, 14, 19, 0.45);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gunsmith-subhead {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.06em;
+}
+
+.gunsmith-weapon {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 1px solid var(--wall);
+  background: rgba(28, 34, 44, 0.7);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gunsmith-weapon.selected {
+  border-color: var(--cyan);
+  box-shadow: inset 0 0 0 1px rgba(47, 196, 255, 0.25);
+}
+
+.gunsmith-weapon-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gunsmith-weapon-text strong {
+  font-size: 12px;
+}
+
+.gunsmith-weapon-text small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.gunsmith-slot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--wall);
+  background: rgba(28, 34, 44, 0.55);
+  font-size: 11px;
+}
+
+.gunsmith-installed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.gunsmith-preview {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid rgba(47, 196, 255, 0.28);
+  background: rgba(47, 196, 255, 0.05);
+}
+
+.gunsmith-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.gunsmith-stat-label {
+  color: var(--muted);
+}
+
+.gunsmith-stat-value {
+  font-family: var(--mono);
+  color: var(--text);
+}
+
+.gunsmith-stat.changed strong {
+  color: var(--cyan);
+}
+
+.gunsmith-candidate {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--wall);
+  background: rgba(28, 34, 44, 0.6);
+}
+
+.gunsmith-candidate-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.gunsmith-candidate-text strong {
+  font-size: 11.5px;
+}
+
+.gunsmith-candidate-text small {
+  font-size: 9.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gunsmith-note {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.gunsmith-empty {
+  padding: 30px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.collection-panel {
+  width: 760px;
+  height: 520px;
+}
+
+.collection-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.collection-progress-bar {
+  flex: 1;
+  height: 8px;
+  background: var(--abyss);
+  border: 1px solid var(--wall);
+}
+
+.collection-progress-bar span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+
+.collection-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: min-content;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.collection-card {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 94px;
+  padding: 7px;
+  border: 1px solid var(--wall);
+  background: rgba(11, 14, 19, 0.6);
+}
+
+.collection-card.found {
+  border-color: rgba(242, 178, 51, 0.5);
+}
+
+.collection-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--wall);
+  background: rgba(28, 34, 44, 0.75);
+  font-size: 26px;
+  color: var(--gold);
+}
+
+.collection-card.unknown .collection-icon .gicon {
+  filter: brightness(0);
+  opacity: 0.55;
+}
+
+.collection-card-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.collection-card-body strong {
+  font-size: 13px;
+}
+
+.collection-card-body small {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.collection-found-flag {
+  color: var(--gold);
+  font-size: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-card,
+  .gunsmith-weapon,
+  .claim-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

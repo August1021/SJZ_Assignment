@@ -519,6 +519,19 @@ export function drawCorpse(kind: EnemyKind): PixelBuffer {
     buf.fillRect(24, 11, 2, 5, 'gold');
     buf.set(24, 11, 'white');
     buf.set(25, 15, 'ochre');
+  } else if (kind === 'scavenger') {
+    // scavenger: moss hood + dangling scrap pouch (no bandana tail)
+    buf.fillRect(23, 10, 7, 2, 'moss');
+    buf.set(23, 11, 'leaf');
+    buf.set(29, 9, 'ochre');
+    buf.set(30, 9, 'gold');
+  } else if (kind === 'sentinel') {
+    // sentinel: white helmet stripe + long-barrel rifle beside the body
+    buf.fillRect(24, 11, 2, 5, 'white');
+    buf.hline(2, 10, 22, 'abyss');
+    buf.hline(3, 9, 20, 'highlight');
+    buf.set(6, 10, 'white');
+    buf.set(6, 9, 'white');
   } else {
     // raider: ragged bandana tail
     buf.set(30, 20, t.band ?? 'danger');
@@ -532,6 +545,66 @@ export function drawCorpse(kind: EnemyKind): PixelBuffer {
   buf.set(9, 28, 'gold');
   buf.set(10, 26, 'gold');
 
+  return buf;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Dynamic raid doors (32×32, 1×1 tile footprint) — closed / open states
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Blocky security door on a floor plate. Closed: full steel slab, hazard stripes and
+ * amber card reader. Open: retracted leaves at the top/bottom frame with clear floor
+ * between them so players can read passability at a glance.
+ */
+export function drawDoor(open: boolean): PixelBuffer {
+  const buf = new PixelBuffer(32, 32);
+  // floor plate + frame rails
+  buf.fillRect(0, 0, 32, 32, 'ground');
+  drawBlock(buf, 0, 0, 4, 32, 'mid', { hi: 'highlight', lo: 'abyss' });
+  drawBlock(buf, 28, 0, 4, 32, 'mid', { hi: 'highlight', lo: 'abyss' });
+  buf.hline(4, 2, 24, 'wall');
+  buf.hline(4, 29, 24, 'wall');
+
+  if (!open) {
+    // solid leaf with bevel and cross ribs
+    buf.fillRect(4, 4, 24, 24, 'abyss');
+    buf.fillRect(5, 5, 22, 22, 'mid');
+    buf.hline(5, 5, 22, 'highlight');
+    buf.vline(5, 5, 22, 'highlight');
+    buf.hline(5, 26, 22, 'wall');
+    buf.vline(26, 5, 22, 'wall');
+    for (const ry of [9, 16, 22]) {
+      buf.hline(6, ry, 20, 'wall');
+      buf.hline(6, ry - 1, 20, 'highlight');
+    }
+    // hazard stripe across middle
+    for (let x = 5; x < 27; x += 4) {
+      buf.set(x, 15, 'gold');
+      buf.set(x + 1, 15, 'gold');
+      buf.set(x, 16, 'gold');
+      buf.set(x + 1, 16, 'gold');
+    }
+    // card reader on the right rail with red status lamp
+    buf.fillRect(22, 11, 4, 7, 'abyss');
+    buf.fillRect(23, 12, 2, 3, 'gold');
+    buf.set(24, 16, 'danger');
+    buf.set(6, 6, 'white');
+  } else {
+    // retracted leaves at top and bottom, open passage in the middle
+    buf.fillRect(4, 4, 24, 5, 'mid');
+    buf.hline(4, 4, 24, 'highlight');
+    buf.hline(4, 8, 24, 'abyss');
+    buf.fillRect(4, 23, 24, 5, 'mid');
+    buf.hline(4, 23, 24, 'highlight');
+    buf.hline(4, 28, 24, 'abyss');
+    // threshold guide lights (green = passable)
+    for (const ty of [13, 18]) {
+      buf.set(4, ty, 'green');
+      buf.set(27, ty, 'green');
+    }
+    buf.hline(9, 15, 14, 'wall');
+  }
   return buf;
 }
 
@@ -660,5 +733,49 @@ export const CONTAINER_TEXTURES = [
     footprint: [1, 1],
     tags: ['container', 'searchable', 'corpse', 'elite'],
     draw: () => drawCorpse('elite'),
+  },
+  {
+    key: 'corpse_scavenger',
+    width: 32,
+    height: 32,
+    group: 'container',
+    description: '拾荒者尸体（可搜刮）：苔藓迷彩与兜帽、挂袋，倒地姿态与血泊。',
+    origin: [0, 0],
+    footprint: [1, 1],
+    tags: ['container', 'searchable', 'corpse', 'scavenger'],
+    draw: () => drawCorpse('scavenger'),
+  },
+  {
+    key: 'corpse_sentinel',
+    width: 32,
+    height: 32,
+    group: 'container',
+    description: '哨兵尸体（可搜刮）：白盔条钢甲与长枪管，倒地姿态。',
+    origin: [0, 0],
+    footprint: [1, 1],
+    tags: ['container', 'searchable', 'corpse', 'sentinel'],
+    draw: () => drawCorpse('sentinel'),
+  },
+  {
+    key: 'door_closed',
+    width: 32,
+    height: 32,
+    group: 'prop',
+    description: '安全门（关闭）：钢门扇 + 警示斜条 + 琥珀刷卡灯，未解锁时阻挡通行与视线。',
+    origin: [0, 0],
+    footprint: [1, 1],
+    tags: ['door', 'closed', 'locked', '1x1'],
+    draw: () => drawDoor(false),
+  },
+  {
+    key: 'door_open',
+    width: 32,
+    height: 32,
+    group: 'prop',
+    description: '安全门（已开启）：门扇收起、通道畅通，绿色指示灯标示可通行。',
+    origin: [0, 0],
+    footprint: [1, 1],
+    tags: ['door', 'open', 'unlocked', '1x1'],
+    draw: () => drawDoor(true),
   },
 ] as const satisfies readonly TextureDefinition[];

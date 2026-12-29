@@ -16,7 +16,13 @@ const CONTAINER_TEXTURES: Readonly<
   safe: { closed: 'safe', open: 'safe_open' },
 };
 
-const CORPSE_KEYS: ReadonlySet<string> = new Set(['corpse_raider', 'corpse_guard', 'corpse_elite']);
+const CORPSE_KEYS: ReadonlySet<string> = new Set([
+  'corpse_raider',
+  'corpse_guard',
+  'corpse_elite',
+  'corpse_scavenger',
+  'corpse_sentinel',
+]);
 
 export type ContainerTextureSource = Pick<ContainerEntity, 'kind' | 'opened' | 'lootTableId'>;
 

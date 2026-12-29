@@ -28,3 +28,13 @@ export const EXTRACT_LEAVE_GRACE_PX = 12;
 
 /** Upper bound on queued events before the oldest are dropped (un-drained UI). */
 export const MAX_EVENT_QUEUE = 1_000;
+
+/** Lockpick / keycard interaction tuning (design maps-encounters §5). */
+export const LOCK_TUNING = {
+  /** Default lockpick channel duration when a LockSpec omits channelMs. */
+  defaultChannelMs: 2_400,
+  /** Default noise radius of a completed lockpick attempt. */
+  defaultNoiseRadius: 220,
+  /** Item id consumed on a completed lockpick attempt. */
+  lockpickItemId: 'lockpick',
+} as const;

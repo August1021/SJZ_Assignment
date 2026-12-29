@@ -35,6 +35,7 @@ const CHANNEL_HINTS: Record<string, string> = {
   container: '按住 E 保持搜刮，离开或受击会中断',
   extract: '留在撤离区内，离开将中断读条',
   medical: '移动或受击会中断治疗',
+  unlock: '松开/离开/受击会中断 · 成功才扣 1 个撬锁片 · 会发出声响',
 };
 
 export class Hud {
@@ -103,7 +104,12 @@ export class Hud {
     this.med = el('b', { testid: 'hud-med', text: '医疗 ×0' });
     this.medSub = el('span', { class: 'hud-consume-sub', text: '绷带 0 · 急救包 0' });
     this.grenade = el('b', { testid: 'hud-grenade', text: '手雷 ×0' });
-    this.prompt = el('div', { class: 'hud-prompt', testid: 'hud-prompt', text: '' });
+    this.prompt = el('div', {
+      class: 'hud-prompt',
+      testid: 'hud-prompt',
+      text: '',
+      attrs: { 'aria-live': 'polite' },
+    });
     this.prompt.hidden = true;
     this.channelLabel = el('span', { testid: 'hud-channel-label', text: '' });
     this.channelPct = el('b', { testid: 'hud-channel-pct', text: '0%' });
@@ -321,7 +327,12 @@ export class Hud {
 
     this.setText(this.timer, formatClock(snap.remainingMs, 'ceil'));
     this.timer.classList.toggle('urgent', snap.remainingMs <= 60_000);
-    this.setText(this.zone, snap.zoneName !== '' ? snap.zoneName : '未知区域');
+    const zoneLabel =
+      snap.mapName !== '' && snap.zoneName !== ''
+        ? `${snap.mapName} · ${snap.zoneName}`
+        : snap.zoneName || snap.mapName || '未知区域';
+    this.setText(this.zone, zoneLabel);
+    this.zone.title = zoneLabel;
     this.setText(this.kills, String(snap.kills));
     this.setText(this.loot, formatMoney(snap.lootValue));
 
@@ -335,9 +346,18 @@ export class Hud {
     if (p.isReloading) this.setWidth(this.reloadFill, p.reloadProgress);
 
     this.setText(this.med, `医疗 ×${p.medicalCount}`);
-    this.setText(this.medSub, `绷带 ${p.bandages} · 急救包 ${p.medkits}`);
+    const mi = p.medicalItems ?? {};
+    const extras = [
+      mi.med_spray ? `喷雾 ${mi.med_spray}` : '',
+      mi.med_painkiller ? `镇痛 ${mi.med_painkiller}` : '',
+      mi.med_stim ? `兴奋 ${mi.med_stim}` : '',
+    ].filter(Boolean);
+    this.setText(
+      this.medSub,
+      [`绷带 ${p.bandages} · 急救包 ${p.medkits}`, ...extras].filter(Boolean).join(' · '),
+    );
     this.setText(this.grenade, `手雷 ×${p.grenades}`);
-    this.med.title = `绷带 ${p.bandages} · 急救包 ${p.medkits} · 按 3 使用`;
+    this.med.title = `${this.medSub.textContent ?? ''} · 按 3 使用`;
     this.grenade.title = '按 4 投掷手雷';
 
     const channel = snap.channel;
@@ -351,12 +371,22 @@ export class Hud {
       this.setText(this.channelHint, CHANNEL_HINTS[channel.kind] ?? '');
     } else {
       this.channel.hidden = true;
-      const nearby = snap.nearbyContainer;
-      if (nearby !== null) {
+      const target = snap.nearbyInteractable ?? null;
+      if (target !== null) {
         this.prompt.hidden = false;
-        this.setText(this.prompt, `按住 E 搜刮 ${nearby.label}`);
+        this.setText(this.prompt, target.prompt);
+        this.prompt.dataset.kind = target.kind;
+        this.prompt.dataset.available = String(target.available);
+        this.prompt.classList.toggle('unavailable', !target.available);
+      } else if (snap.nearbyContainer !== null) {
+        this.prompt.hidden = false;
+        this.prompt.dataset.kind = 'container';
+        this.prompt.dataset.available = 'true';
+        this.prompt.classList.remove('unavailable');
+        this.setText(this.prompt, `按住 E 搜刮 ${snap.nearbyContainer.label}`);
       } else {
         this.prompt.hidden = true;
+        this.prompt.classList.remove('unavailable');
       }
     }
 

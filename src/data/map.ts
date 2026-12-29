@@ -12,6 +12,7 @@
 
 import { INTERACTION, PLAYER, RAID, TILE } from './balance';
 import { ENEMY_DEFS, isEnemyKind, type EnemyKind } from './enemies';
+import type { LootTableId } from './lootTables';
 
 export interface Point {
   readonly x: number;
@@ -30,6 +31,26 @@ export type TileChar = '.' | '~' | ',' | '#' | '%' | '=';
 
 export type ContainerKind = 'crate' | 'cabinet' | 'safe';
 
+export type KeycardId = 'keycard_amber' | 'keycard_cobalt';
+
+export type LockSpec =
+  | { readonly kind: 'keycard'; readonly itemId: KeycardId }
+  | {
+      readonly kind: 'lockpick';
+      readonly itemId: 'lockpick';
+      readonly channelMs: number;
+      readonly noiseRadius: number;
+    };
+
+export interface DoorDef {
+  readonly id: string;
+  /** 1x1 world cell whose centre is the door; must be a statically walkable floor cell. */
+  readonly cx: number;
+  readonly cy: number;
+  readonly label: string;
+  readonly lock: LockSpec;
+}
+
 export interface ContainerDef {
   readonly id: string;
   readonly kind: ContainerKind;
@@ -37,8 +58,12 @@ export interface ContainerDef {
   readonly x: number;
   /** World pixel center Y. */
   readonly y: number;
-  readonly lootTableId: ContainerKind;
+  readonly lootTableId: LootTableId;
   readonly channelMs: number;
+  /** Optional presentation label override (v1.1 keycache / armory boxes). */
+  readonly label?: string;
+  /** v1.1: a locked container must be unlocked before the search channel can start. */
+  readonly lock?: LockSpec;
 }
 
 export interface EnemySpawn {
@@ -80,6 +105,13 @@ export interface MainMapData {
   readonly containers: readonly ContainerDef[];
   readonly enemySpawns: readonly EnemySpawn[];
   readonly extracts: readonly ExtractDef[];
+  /** v1.1 optional metadata; absent means legacy MAIN_MAP behavior. */
+  readonly mapId?: string;
+  readonly name?: string;
+  readonly difficulty?: number;
+  readonly lootTier?: number;
+  /** v1.1 dynamic 1x1 doors on otherwise walkable cells. */
+  readonly doors?: readonly DoorDef[];
 }
 
 export interface TileMeta {
@@ -620,6 +652,7 @@ export function createMainMap(): MainMapData {
       patrolPoints: e.patrolPoints.map((p) => ({ ...p })),
     })),
     extracts: MAIN_MAP.extracts.map((e) => ({ ...e })),
+    ...(MAIN_MAP.doors === undefined ? {} : { doors: MAIN_MAP.doors.map((d) => ({ ...d })) }),
   };
 }
 

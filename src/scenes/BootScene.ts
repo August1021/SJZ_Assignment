@@ -5,7 +5,7 @@ import { createBlockTextures, hasAllBlockTextures } from '../gfx';
 /**
  * BootScene（M1）— 运行时烘焙全部方块美术，然后进入 Base。
  *
- * - `createBlockTextures(this)` 把 `src/gfx` 的 95 个 key（90 个实体纹理 + 5 个
+ * - `createBlockTextures(this)` 把 `src/gfx` 的 115 个 key（110 个实体纹理 + 5 个
  *   别名）一次性注册进 TextureManager；幂等，无 loader、无外部资源。
  * - 全部注册完成后才把 `data-sjz-ready` 置为 true（E2E/首屏 loading 依赖该标记）。
  * - 随后 `scene.start('Base')`；Raid 场景由 App 通过 `scene.start('Raid', { simulation })`

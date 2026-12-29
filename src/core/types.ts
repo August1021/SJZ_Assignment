@@ -7,14 +7,62 @@
 
 export type ItemQuality = 'white' | 'green' | 'blue' | 'purple' | 'gold';
 
-export type ItemCategory = 'weapon' | 'ammo' | 'armor' | 'medical' | 'throwable' | 'valuable';
+export type ItemCategory =
+  | 'weapon'
+  | 'ammo'
+  | 'armor'
+  | 'medical'
+  | 'throwable'
+  | 'valuable'
+  | 'attachment'
+  | 'collectible'
+  | 'tool';
 
 export type WeaponSlot = 'primary' | 'sidearm';
+
+export type WeaponClass =
+  'pistol' | 'smg' | 'shotgun' | 'carbine' | 'rifle' | 'assault' | 'dmr' | 'sniper' | 'lmg';
+
+export type AttachmentSlot = 'sight' | 'muzzle' | 'magazine' | 'grip' | 'stock';
+
+/** Additive modifiers. All contributions are summed first, then applied once. */
+export interface AttachmentMods {
+  readonly damagePct?: number;
+  readonly spreadAdd?: number;
+  readonly fireIntervalPct?: number;
+  readonly magazineAdd?: number;
+  readonly reloadPct?: number;
+  readonly rangePct?: number;
+  readonly noisePct?: number;
+}
+
+export interface AttachmentSpec {
+  readonly slot: AttachmentSlot;
+  readonly fits: readonly WeaponClass[] | 'all';
+  readonly mods: AttachmentMods;
+}
+
+export interface CollectibleSpec {
+  readonly setId: 'old_city';
+  readonly order: number;
+}
+
+export interface KeyItemSpec {
+  readonly kind: 'keycard' | 'lockpick';
+  readonly level?: 1 | 2;
+}
+
+/** Persisted attachment pointers keyed by weapon ItemStack uid, then by slot. */
+export type WeaponModsState = Record<string, Partial<Record<AttachmentSlot, string>>>;
 
 export interface WeaponSpec {
   readonly id: string;
   readonly name: string;
   readonly slot: WeaponSlot;
+  /** Weapon family used by attachment compatibility. */
+  readonly class: WeaponClass;
+  /** Shotgun pellet count for one trigger pull (default 1). */
+  readonly pellets?: number;
   /** Flat damage before armour. */
   readonly damage: number;
   /** Minimum milliseconds between shots. */
@@ -33,11 +81,23 @@ export interface ArmorSpec {
   /** 0..1 damage reduction while durability > 0. */
   readonly reduction: number;
   readonly durability: number;
+  /** Additive movement multiplier while durability > 0, e.g. 0.06 = +6%. */
+  readonly moveSpeedPct?: number;
+  /** Additive sprint drain multiplier while durability > 0, e.g. -0.2 = -20%. */
+  readonly sprintDrainPct?: number;
 }
 
 export interface MedicalSpec {
   readonly heal: number;
   readonly channelMs: number;
+  /** If set, healing may never raise HP above this value. */
+  readonly healCap?: number;
+  /** If set, the item is only usable when current HP is strictly below this value. */
+  readonly requiresHpBelow?: number;
+  /** Optional one-shot stamina restore on completion. */
+  readonly staminaRestore?: number;
+  /** If true, can be started at full HP (e.g. a stamina stim). */
+  readonly usableAtFullHp?: boolean;
 }
 
 export interface ThrowableSpec {
@@ -65,6 +125,9 @@ export interface ItemDef {
   readonly armor?: ArmorSpec;
   readonly medical?: MedicalSpec;
   readonly throwable?: ThrowableSpec;
+  readonly attachment?: AttachmentSpec;
+  readonly collectible?: CollectibleSpec;
+  readonly keyItem?: KeyItemSpec;
 }
 
 /** One concrete item stack sitting in a grid container. */
@@ -96,6 +159,8 @@ export interface LoadoutState {
   /** Carry quantities for consumables. */
   medical: Readonly<Record<string, number>>;
   throwable: Readonly<Record<string, number>>;
+  /** v1.1 optional carried tools (lockpick itemId -> count). Keycards live in grids only. */
+  tools?: Readonly<Record<string, number>>;
 }
 
 export interface LifetimeStats {
@@ -110,6 +175,8 @@ export interface LifetimeStats {
 export interface SettingsState {
   muted: boolean;
   tutorialSeen: boolean;
+  /** v1.1: persisted mission selection. Unknown/missing falls back to the easy map. */
+  selectedMapId?: string;
 }
 
 /** Version 1 save payload persisted to localStorage as JSON. */
@@ -120,6 +187,10 @@ export interface SaveData {
   loadout: LoadoutState;
   stats: LifetimeStats;
   settings: SettingsState;
+  /** v1.1: installed gun attachments keyed by weapon uid then slot. */
+  weaponMods: WeaponModsState;
+  /** v1.1: collected collectible item ids (only after a safe extraction). */
+  collection: Record<string, true>;
 }
 
 export type RaidEndReason = 'extracted' | 'killed' | 'timeout';

@@ -155,3 +155,33 @@
 - 截止日期：暂按原文档目标 2027-03-02 处理，用户可改。
 - 2026-12-30：确立方块美术 + 离线单文件 + 4 级文档优先级；本 GDD 为设计基线；原 `DEVELOPMENT.md` 中与其冲突的审美建议（32px 像素/纯几何/16px）以本计划为准。
 - 试玩后的数值调整必须同时更新此表或对应 data 文件与 AI 日志，不静默改数。
+
+## 10. v1.1 内容扩展（2026-12-30）
+
+> 详细设计与验收口径见 `docs/design/v1.1/{content-economy,maps-encounters,ux-flow}.md` 与 `docs/evidence/v1.1/report.md`。本节是 v1.0 基线上的增量变更摘要；未提及的 v1.0 规则保持有效。
+
+### 10.1 玩法增量
+
+- **五张随机地图**：基地顶部行动地图卡（全开放，无等级锁）→ 选中持久化 `settings.selectedMapId` → 开始行动使用选中图。所有图均由 `buildRaidMap(mapId, seed)` 生成，同一种子可复现；随机化出生点、敌人种类/位置/巡逻、容器位置与品质、4–5 个撤离候选、门/锁箱/门卡缓存落点。默认新档为 `camp_mist`。
+- **地图表**：
+
+| id | 名称 | 难度 | 尺寸 | 敌人数 | 精英 | 容器 | 撤离候选 |
+|---|---|---:|---|---:|---:|---:|---:|
+| camp_mist | 雾林营地 | 1 | 40×30 | 6（拾荒者/游荡者） | 0 | 14 | 4 |
+| relay_road | 断桥补给站 | 2 | 48×34 | 9（+守卫） | 0 | 16 | 4 |
+| old_town | 旧城封锁区 | 3 | 72×48（旧城几何） | 12（+哨兵） | 1 | 18 | 5 |
+| pump_station | 地下泵站 | 4 | 56×42 | 12（守卫/哨兵/游荡者/拾荒者） | 1 | 18 | 5 |
+| sky_hub | 天穹枢纽 | 5 | 72×48 | 14（+双精英） | 2 | 20 | 5 |
+
+- **难度下调**：敌人视距/听距/伤害/射速/血量/护甲整体下调（见 `src/data/enemies.ts`；游荡者 HP 52、守卫 95、精英 215）；新增拾荒者（弱、近）与哨兵（远、低射速）。前 60 秒 AI 视距 ×0.8、听距 ×0.55（`AI.graceVisionScale/graceHearingScale`），伤害不变。D1 不出现精英和门卡门。
+- **武器/装备/消耗品**：物品定义扩到 69 个 —— 13 武器（5 弹药类型，霰弹枪一次 1 发多 pellets）、6 护甲（移动速度/冲刺耗体修正，耐久 >0 才生效）、5 医疗（喷雾上限、镇痛剂 HP<40、兴奋针回体力）、10 新纯卖贵重品。旧 3 武器与旧 6 掉落表不变。
+- **配件与枪匠**：11 个配件 × 5 槽（sight/muzzle/magazine/grip/stock）；仅基地安装/卸下，配件不离开仓库格，只维护 `weaponMods[weaponUid][slot] = attachmentStackUid`。`resolveWeaponSpec` 先累加再统一取整，无配件时旧数值逐字段相等；面板显示 7 项 base→after。带配件武器不可卖，带配件武器在失败结算时连同配件一并移除；已装配件也不可卖。
+- **门禁与搜刮**：`DoorDef` 是动态 1×1 实体；关闭门阻挡移动/子弹/角色 LOS/手雷落点/敌人寻路，打开后恢复。`keycard_amber`/`keycard_cobalt` 门卡不消耗，查背包+安全箱；`lockpick` 按住 E 2.4 秒（channel kind `unlock`），成功才扣 1 片，松开/离开/受击不扣；撬锁成功发出 220px 噪声。锁箱先解锁再进入搜刮读条。E 优先级：撤离区 > 最近可交互门/容器（同距门优先） > 其他。`keycache_amber/cobalt` 保底对应门卡且必须位于不开门可达区；所有撤离候选、敌人、门卡缓存均在 R0。
+- **收藏**：6 件 `old_city` 套（车票/底片/手记/罗盘/胶片/铜印）；结算成功记录所有实际带出的收藏品，失败/超时只记录安全箱中的；基地 `collection-open` 图鉴显示已发现 n/6、已发现名称/描述、未发现剪影与来源提示。
+- **存档兼容**：仍 `version: 1`；`weaponMods`、`collection`、`loadout.tools`（仅撬锁片，可在基地“补给”携带）、`settings.selectedMapId` 缺省兼容旧档。`validateSave` 清理无效配件指针/不适配槽/非收藏品记录。失败清空 `loadout.tools`，成功写回剩余撬锁片。
+
+### 10.2 验证与证据
+
+- `npm run verify:full` 通过：typecheck、lint、Prettier、27 files / 336 tests、build、离线静态检查、E2E 7/7、Chrome `file://` smoke 全 PASS。`dist/game.html` 约 1.72 MB（gzip 459.68 kB），0 外链、0 console.error。
+- 证据：`docs/evidence/v1.1/report.md`、`logs/verify-full.log`、`logs/coverage.log`、`screens/*.png`。
+- 覆盖率：全仓 lines 72.24%；`src/core` 96.65%、`src/data` 92.54%、`src/sim` 88.28%。UI/render 由 E2E 覆盖。

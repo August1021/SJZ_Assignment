@@ -152,4 +152,137 @@ describe('save', () => {
     expect(importSave('not json')).toEqual(createDefaultSave());
     expect(importSave('null')).toEqual(createDefaultSave());
   });
+
+  it('defaults weaponMods and collection to {} and upgrades old v1.0 JSON without them', () => {
+    const fresh = createDefaultSave();
+    expect(fresh.weaponMods).toEqual({});
+    expect(fresh.collection).toEqual({});
+
+    const v10Json = JSON.stringify({
+      version: 1,
+      money: 777,
+      stash: {
+        width: 12,
+        height: 8,
+        items: [
+          { uid: 'old-pistol', itemId: 'weapon_pistol', x: 0, y: 0, rotated: false, count: 1 },
+          { uid: 'old-ammo', itemId: 'ammo_pistol', x: 2, y: 0, rotated: false, count: 40 },
+        ],
+      },
+      loadout: {
+        primaryItemUid: null,
+        sidearmItemUid: 'old-pistol',
+        armorItemUid: null,
+        ammo: { ammo_pistol: 24 },
+        medical: { med_bandage: 2 },
+        throwable: {},
+      },
+      stats: { raids: 3, extracts: 2, deaths: 1, timeouts: 0, kills: 7, lootValue: 1200 },
+      settings: { muted: true, tutorialSeen: true },
+    });
+
+    const store = createFakeStorage({ [SAVE_KEY]: v10Json });
+    const loaded = loadSave(store);
+    expect(loaded.weaponMods).toEqual({});
+    expect(loaded.collection).toEqual({});
+    expect(loaded.money).toBe(777);
+    expect(loaded.stash.items).toHaveLength(2);
+    expect(loaded.loadout.sidearmItemUid).toBe('old-pistol');
+    expect(loaded.stats.kills).toBe(7);
+    expect(loaded.settings.muted).toBe(true);
+    expect(loaded.settings.tutorialSeen).toBe(true);
+    expect(loaded.version).toBe(1);
+
+    const imported = importSave(v10Json);
+    expect(imported.weaponMods).toEqual({});
+    expect(imported.collection).toEqual({});
+    expect(imported.money).toBe(777);
+  });
+
+  it('filters broken weaponMods / collection and round-trips valid ones', () => {
+    const raw = {
+      version: 1,
+      money: 500,
+      stash: {
+        width: 12,
+        height: 8,
+        items: [
+          { uid: 'w-assault', itemId: 'weapon_assault', x: 0, y: 0, rotated: false, count: 1 },
+          { uid: 'w-pistol', itemId: 'weapon_pistol', x: 4, y: 0, rotated: false, count: 1 },
+          { uid: 'att-scope', itemId: 'att_scope', x: 0, y: 4, rotated: false, count: 1 },
+          { uid: 'att-dot', itemId: 'att_red_dot', x: 1, y: 4, rotated: false, count: 1 },
+          { uid: 'ammo-stack', itemId: 'ammo_pistol', x: 2, y: 4, rotated: false, count: 10 },
+        ],
+      },
+      weaponMods: {
+        'w-assault': {
+          sight: 'att-scope', // valid
+          muzzle: 'att-dot', // wrong: att-dot is a sight, not a muzzle
+        },
+        'w-pistol': {
+          sight: 'att-dot', // invalid: red dot does not fit pistol
+        },
+        'ghost-weapon': { sight: 'att-scope' },
+      },
+      collection: {
+        col_rail_ticket: true,
+        col_city_seal: false, // not true
+        weapon_pistol: true, // not a collectible
+        not_an_item: true,
+      },
+      settings: { muted: false, tutorialSeen: false, selectedMapId: 'old_town' },
+    };
+
+    const validated = validateSave(raw);
+    expect(validated.weaponMods).toEqual({ 'w-assault': { sight: 'att-scope' } });
+    expect(validated.collection).toEqual({ col_rail_ticket: true });
+    expect(validated.settings.selectedMapId).toBe('old_town');
+    // loadout omitted -> filled with defaults.
+    expect(validated.loadout).toEqual(createDefaultSave().loadout);
+
+    const roundTrip = importSave(exportSave(validated));
+    expect(roundTrip).toEqual(validated);
+    expect(roundTrip.weaponMods['w-assault']?.sight).toBe('att-scope');
+    expect(roundTrip.collection.col_rail_ticket).toBe(true);
+  });
+
+  it('drops duplicate attachment uids mounted on more than one weapon and wrong-type values', () => {
+    const raw = {
+      ...createDefaultSave(),
+      stash: {
+        width: 12,
+        height: 8,
+        items: [
+          { uid: 'w1', itemId: 'weapon_carbine', x: 0, y: 0, rotated: false, count: 1 },
+          { uid: 'w2', itemId: 'weapon_carbine', x: 4, y: 0, rotated: false, count: 1 },
+          { uid: 'a1', itemId: 'att_red_dot', x: 0, y: 3, rotated: false, count: 1 },
+        ],
+      },
+      weaponMods: {
+        w1: { sight: 'a1' },
+        w2: { sight: 'a1' },
+        notAWeapon: 'nope',
+        alsoBad: { sight: 42 },
+      } as unknown as Record<string, Record<string, string>>,
+      collection: [],
+    };
+    const validated = validateSave(raw);
+    expect(validated.weaponMods).toEqual({ w1: { sight: 'a1' } });
+    expect(validated.collection).toEqual({});
+  });
+
+  it('sanitizes and round-trips optional loadout.tools (lockpicks) without touching defaults', () => {
+    expect(createDefaultSave().loadout.tools).toEqual({});
+    const raw = {
+      ...createDefaultSave(),
+      loadout: {
+        ...createDefaultSave().loadout,
+        tools: { lockpick: 3, unknown_item: 5, ammo_pistol: -1 },
+      },
+    };
+    const validated = validateSave(raw);
+    expect(validated.loadout.tools).toEqual({ lockpick: 3 });
+    const roundTrip = importSave(exportSave(validated));
+    expect(roundTrip.loadout.tools).toEqual({ lockpick: 3 });
+  });
 });

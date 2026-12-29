@@ -104,3 +104,32 @@
 - 相关提交：`release/v1.0.0` 的 docs/release 提交与 `v1.0.0` annotated tag、GitHub Release 附件 `dist/game.html`（发布后以 GitHub 页面为准）。
 
 ---
+
+---
+
+### 2026-12-30 ｜ v1.1 内容扩展：降难度、五图随机、配件枪匠、门禁探索、收藏
+
+- 使用工具/模型：DeepSeek Harness Lead + 子智能体（设计：design-content/design-maps/design-ux；实现：impl-content 完成内容核心、impl-maps/impl-sim 落盘主体、sim-v3 复跑并补齐 26 条 v1.1 模拟测试）；并发上限 4（Lead + 3）。
+- 用户需求：在 v1.0.0 上设计并更新 v1.1 —— 降低当前难度（仇恨/伤害/护甲/数量、新手保护）；至少 5 张不同主题/难度/出生点/敌分布/撤离/随机性的地图，同图不背板；扩展武器、护甲、医疗、纯卖品、收藏品；枪械配件与改装数值；门卡/门禁/撬锁/锁箱/军械箱；保持 2D 俯视角、原创 32px 方块风、单文件离线零外链。
+- AI 产出：
+  - **设计**：`docs/design/v1.1/{content-economy,maps-encounters,ux-flow}.md` + `README.md`（13 武器/6 甲/5 医疗/11 配件/6 收藏/2 门卡；5 图规格与 R0/Rall、keycache 规则；枪匠/图鉴/提示/testid）。
+  - **内容核心**（impl-content）：`src/core/{types,save,economy,attachments}.ts`、`src/data/{items,weapons,lootTables}.ts`；69 物品定义（+50）、20 新掉落表、19 项商店、旧档 `version:1` 兼容、`loadout.tools`、校验/复制、附件纯函数与售价保护；191 条 content/core/data 测试。
+  - **敌人/美术**（impl-maps 前期）：`src/data/enemies.ts` 新拾荒者/哨兵 + 旧敌降数值；`src/gfx/art/enemies.ts|containers.ts` 新增 20 张纹理（2 敌人×8 帧、2 尸体、门开/关），catalog 115 key，contact sheet 再生；world-map 测试 EnemyKind 枚举补齐。
+  - **地图**（多次 503/被停后 Lead 接手落盘）：`src/data/raidMaps.ts`（约 1,300 行）：`MAP_CATALOG`、`buildRaidMap`、`validateRaidMap`、5 图静态骨架（营地围栏/断桥公路+站房+哨卡/旧城 MAIN_MAP/泵站九房间金属回廊/天穹外环+五舱门）；按 `(mapId, seed)` 选出生点、门/锁、keycache、容器、敌人及巡逻、撤离候选；`tests/world-raid-maps.test.ts` 6 tests（5 图/确定性/随机性/R0/锁型/D1 友好/30+ 种子）。
+  - **模拟**（impl-sim 部分 + sim-v3 收尾）：`src/sim/RaidSimulation.ts`（约 3,280 行）、types、constants：门/锁箱/撬锁 channel、keycard 不消耗、`lockpick` 由 tools/背包/安全箱消耗并写回、门阻挡移动/弹道/LOS/寻路/手雷、地图 mapId/snapshot、玩家/敌人 grace、pellets、有效弹匣、医疗五类门控、护甲速度/冲刺、collection 结算、失败移除配件、`settle` 幂等；`tests/sim/locks.test.ts` 20 + `tests/sim/v11-content.test.ts` 26（sim 共 62 tests）。
+  - **UI/接线**（Lead）：`src/ui/GunsmithModal.ts`、`CollectionModal.ts`（新）；BaseScreen 地图卡/图鉴入口/枪匠入口/配件标签/出售禁用/携带工具；HUD 地图名/统一交互提示/新医疗/解锁提示；Inventory 锁定与物品标签；Result 新收藏/地图名；RaidScene 动态门+新尸体；App 选图持久化/启动地图/枪匠事务安装（替换）/图鉴/工具携带/收集 diff；debug 增 `selectMap/getMaps/getDoors/setAiEnabled/giveBackpackItem`；`e2e/v11-expansion.spec.ts` 4 条（选图持久化/枪匠/门卡+撬锁箱/收藏带出与图鉴）。
+  - **版本/文档/证据**：版本号 1.0.0→1.1.0；README/CHANGELOG/GDD §10/AI log；`docs/evidence/v1.1/{report.md,logs,screens}`；`.prettierignore` 排除用户环境临时 pelican 草稿（不纳入提交）。
+- 人工修改/Lead 关键修正：
+  - 完成 `raidMaps.ts` 后修复 4 处 TS 错误（App 的 MapId、未使用 helper、probe difficulty、EnemyKind 测试计数）；修 `App.enterRaid` 未读取持久化 `selectedMapId` 导致点开始仍进默认图（E2E 抓到）。
+  - 修地图生成器 filler 容器与门重叠问题（从 Rall 池排除门格）；`ContainerDef.label` 可选并让 sim 用 keycache/军械箱标签；限制 `autoPrepare/supply` 只把 `lockpick` 放入 tools（避免门卡被吞）。
+  - 修 `aria-pressed` 布尔被 `el()` 转空串问题（地图卡/枪匠武器改为 `'true'|'false'`）；枪匠英文 class/mod 文案本地化；E2E 门锁流程加 `setAiEnabled(false)` 以隔离巡逻打断（真实受击中断属设计）。
+  - 503 事故：impl-maps/impl-sim 首轮失败；换模型（workbuddy→deepseek-account/deepseek-flash）后 maps-v3/sim-v3 启动，但 maps-v3 5 分钟未落盘被停、sim-v3 完成；用户要求停掉全部子智能体；Lead 改单线程落盘地图并收尾。旧任务板 task-17/18 归属及清理见 task 记录。
+- 验证方式（全部真实执行，最终树）：
+  - `npm run verify:full` exit 0：typecheck 0；oxlint 0；Prettier ✅；**27 files / 336 tests passed**；build `dist/game.html` **1,718,763 B**（gzip 459.68 kB，sha256 `b3d69d87…01d993`）；offline guard PASS（inline script 1、无外链）；Playwright E2E **7/7**（42.5s）；Chrome file:// smoke 全 PASS（0 外链 / 0 console.error / 0 pageerror）。
+  - Coverage：all statements 70.25% / lines 72.24%；core lines 96.65%、data 92.54%、sim 88.28%。
+  - 手工 5 图启动探针：camp_mist/relay_road/old_town/pump_station/sky_hub 在真实 dist 均进入 raid、0 pageerror；截 5 张图 + 基地/枪匠/门锁/收藏共 10 张入 evidence。
+  - 随机性探针（30 种子/图）：出生点 7–8 种、每图 30 种敌人+容器布局组合；验证 0 错误。
+- 已知偏差/限制：新武器等复用既有 pickup 图标（新增纹理集中于敌人/尸体/门）；锁型组合固定、落点随机；4 新图为程序化静态骨架（非手写大 ASCII）；D1 无门卡仅撬锁；跨浏览器/性能未对 v1.1 重测；Actions 仍因 token `workflow` scope 未交/未跑。
+- 相关提交：`feat(v1.1)` 实现提交与 `release(v1.1.0)` 发布提交（分支 `feat/v1.1-content-expansion`；tag / GitHub Release 见仓库页面）。
+
+---

@@ -36,10 +36,12 @@ import {
   pickActiveExtractIds,
   pointToCell,
 } from '../data/map';
-import type { MainMapData } from '../data/map';
+import type { DoorDef, LockSpec, MainMapData } from '../data/map';
 import { WEAPON_SPECS, isWeaponId } from '../data/weapons';
+import { buildRaidMap } from '../data/raidMaps';
 import { nextAIState } from '../core/ai/fsm';
 import type { AIEvent, AIState } from '../core/ai/fsm';
+import { resolveWeaponSpec } from '../core/attachments';
 import { computeDamage } from '../core/damage';
 import { cloneSaveData, sellValue } from '../core/economy';
 import {
@@ -73,12 +75,14 @@ import type {
   RaidEndReason,
   RaidInput,
   SaveData,
+  WeaponModsState,
   WeaponSpec,
 } from '../core/types';
 import {
   EXTRACT_LEAVE_GRACE_PX,
   FOG_VIEW,
   GRENADE_TUNING,
+  LOCK_TUNING,
   MAX_EVENT_QUEUE,
   SIM_SUBSTEP_MS,
 } from './constants';
@@ -86,12 +90,15 @@ import type {
   BulletEntity,
   ChannelSnapshot,
   ContainerEntity,
+  DoorEntity,
   EnemyEntity,
   EquippedWeapon,
   ExtractState,
+  LockChannelState,
   MedicalCounts,
   MedicalKind,
   MedicalUseKind,
+  NearbyInteractableSnapshot,
   PlayerState,
   RaidSimulationOptions,
   RaidStatus,
@@ -115,7 +122,10 @@ interface ContainerChannelState {
 interface MedicalChannelState {
   kind: MedicalKind;
   itemId: string;
+  label: string;
   heal: number;
+  staminaRestore: number;
+  healCap: number | undefined;
   durationMs: number;
   elapsedMs: number;
 }
@@ -124,11 +134,29 @@ interface ResolvedLoadout {
   weapons: Record<WeaponSlotId, EquippedWeapon | null>;
   armorDurability: number;
   armorReduction: number;
+  armorMoveSpeedPct: number;
+  armorSprintDrainPct: number;
   medical: MedicalCounts;
   grenadeCount: number;
   reserveAmmo: Record<string, number>;
   emergencyFallback: boolean;
 }
+
+type InteractTarget =
+  | { kind: 'door'; door: DoorEntity; distance: number }
+  | { kind: 'container'; container: ContainerEntity; distance: number };
+
+type ResolvedWeaponSpec = WeaponSpec & { noiseMul: number };
+
+const MEDICAL_ITEM_BY_KIND: Readonly<Record<MedicalKind, string>> = {
+  bandage: 'med_bandage',
+  medkit: 'medkit',
+  spray: 'med_spray',
+  painkiller: 'med_painkiller',
+  stim: 'med_stim',
+};
+
+const MEDICAL_KINDS: readonly MedicalKind[] = ['bandage', 'medkit', 'spray', 'painkiller', 'stim'];
 
 function distance(ax: number, ay: number, bx: number, by: number): number {
   return Math.hypot(ax - bx, ay - by);
@@ -167,6 +195,40 @@ function stackValueOf(stacks: readonly ItemStack[]): number {
   return stacks.reduce((sum, stack) => sum + getItemDef(stack.itemId).value * stack.count, 0);
 }
 
+function readLoadoutTools(loadout: unknown): Readonly<Record<string, number>> {
+  if (typeof loadout !== 'object' || loadout === null) return {};
+  const tools = (loadout as { tools?: unknown }).tools;
+  if (typeof tools !== 'object' || tools === null) return {};
+  return tools as Readonly<Record<string, number>>;
+}
+
+function writeLoadoutTools(loadout: unknown, tools: Record<string, number>): void {
+  if (typeof loadout !== 'object' || loadout === null) return;
+  (loadout as { tools?: Record<string, number> }).tools = tools;
+}
+
+function totalMedicalCount(medical: MedicalCounts): number {
+  return medical.bandage + medical.medkit + medical.spray + medical.painkiller + medical.stim;
+}
+
+function medicalKindFromItemId(itemId: string): MedicalKind | null {
+  switch (itemId) {
+    case 'med_bandage':
+      return 'bandage';
+    case 'medkit':
+    case 'med_kit':
+      return 'medkit';
+    case 'med_spray':
+      return 'spray';
+    case 'med_painkiller':
+      return 'painkiller';
+    case 'med_stim':
+      return 'stim';
+    default:
+      return null;
+  }
+}
+
 export class RaidSimulation {
   readonly seed: string | number;
   readonly map: MainMapData;
@@ -177,6 +239,7 @@ export class RaidSimulation {
   readonly backpack: GridState;
   readonly secure: GridState;
   readonly containers: ContainerEntity[] = [];
+  readonly doors: DoorEntity[] = [];
   readonly enemies: EnemyEntity[] = [];
   /** Fixed-capacity bullet pool (size `RAID.bulletPoolSize`); iterate and check `.active`. */
   readonly bullets: BulletEntity[];
@@ -212,6 +275,8 @@ export class RaidSimulation {
   /** Remaining reserve rounds keyed by ammo item id (`ammo_pistol`, `ammo_rifle`). */
   readonly reserveAmmo: Record<string, number>;
   grenadeCount: number;
+  /** Lockpicks carried via `loadout.tools.lockpick` (in addition to backpack/secure stacks). */
+  toolLockpicks: number;
 
   /** Container whose grid the UI should currently show (after a completed open). */
   activeContainerId: string | null = null;
@@ -221,8 +286,18 @@ export class RaidSimulation {
   /** Filled the first time `settle()` runs; `null` until then. */
   lastSettlement: SettlementReport | null = null;
 
+  /** Effective map identity shown by the HUD (legacy MAIN_MAP reports `main`). */
+  readonly mapId: string;
+  readonly mapName: string;
+  readonly difficulty: number;
+
+  private readonly weaponMods: WeaponModsState;
+  private readonly stashItems: readonly ItemStack[];
+  private armorMoveSpeedPct = 0;
+  private armorSprintDrainPct = 0;
   private containerChannel: ContainerChannelState | null = null;
   private medicalChannel: MedicalChannelState | null = null;
+  private lockChannelState: LockChannelState | null = null;
   private readonly extractRng: Rng;
 
   private bulletCursor = 0;
@@ -247,14 +322,26 @@ export class RaidSimulation {
   constructor(options: RaidSimulationOptions) {
     const { seed, save } = options;
     this.seed = seed;
-    this.map = options.map ?? MAIN_MAP;
+    const mapIdOption =
+      typeof options.mapId === 'string' && options.mapId.trim() !== '' ? options.mapId : undefined;
+    this.map =
+      options.map ?? (mapIdOption !== undefined ? buildRaidMap(mapIdOption, seed) : MAIN_MAP);
+    this.mapId = this.map.mapId ?? mapIdOption ?? 'main';
+    this.mapName = this.map.name ?? (this.mapId === 'main' ? '封锁区' : this.mapId);
+    this.difficulty = this.map.difficulty ?? (this.mapId === 'main' ? 3 : 1);
+    this.weaponMods = save.weaponMods ? { ...save.weaponMods } : {};
+    this.stashItems = save.stash?.items ?? [];
     this.rng = createRng(`${String(seed)}:combat`);
     this.extractRng = createRng(`${String(seed)}:extracts`);
+
+    for (const door of this.map.doors ?? []) {
+      this.doors.push({ ...door, opened: false });
+    }
 
     this.nav = createNavGrid(this.map.width, this.map.height, (x, y) => {
       const row = this.map.rows[y];
       const ch = row === undefined ? '#' : row.charAt(x) || '#';
-      return !isWalkableTile(ch);
+      return !isWalkableTile(ch) || this.isDoorClosedCell(x, y);
     });
 
     this.backpack = createGrid(BACKPACK.width, BACKPACK.height);
@@ -274,6 +361,7 @@ export class RaidSimulation {
 
     // Containers start empty; loot is rolled once, on first completed open.
     for (const def of this.map.containers) {
+      const lock = def.lock ?? null;
       this.containers.push({
         id: def.id,
         kind: def.kind,
@@ -284,7 +372,9 @@ export class RaidSimulation {
         grid: createGrid(LOOT_GRID.width, LOOT_GRID.height),
         opened: false,
         completed: false,
-        label: CONTAINER_META[def.kind]?.label ?? def.kind,
+        lock,
+        unlocked: lock === null,
+        label: def.label ?? CONTAINER_META[def.kind]?.label ?? def.kind,
       });
     }
 
@@ -356,6 +446,9 @@ export class RaidSimulation {
     this.medical = resolved.medical;
     this.grenadeCount = resolved.grenadeCount;
     this.reserveAmmo = resolved.reserveAmmo;
+    this.toolLockpicks = finiteCount(readLoadoutTools(save.loadout)[LOCK_TUNING.lockpickItemId]);
+    this.armorMoveSpeedPct = resolved.armorMoveSpeedPct;
+    this.armorSprintDrainPct = resolved.armorSprintDrainPct;
     this.initialLoadoutUids = {
       primary: save.loadout.primaryItemUid,
       sidearm: save.loadout.sidearmItemUid,
@@ -396,8 +489,7 @@ export class RaidSimulation {
         return readGrenades();
       },
       get medicalCount(): number {
-        const medical = readMedical();
-        return medical.bandage + medical.medkit;
+        return totalMedicalCount(readMedical());
       },
       get throwableCount(): number {
         return readGrenades();
@@ -435,8 +527,44 @@ export class RaidSimulation {
 
   get currentSpec(): WeaponSpec | null {
     const weapon = this.currentWeapon;
-    if (weapon === null || !isWeaponId(weapon.weaponId)) return null;
-    return WEAPON_SPECS[weapon.weaponId];
+    if (weapon === null) return null;
+    return this.specForWeapon(weapon);
+  }
+
+  /** Effective weapon spec (with attachments + `noiseMul`) for any equipped slot. */
+  private specForWeapon(
+    weapon: Pick<EquippedWeapon, 'weaponId' | 'itemId' | 'weaponUid'>,
+  ): ResolvedWeaponSpec | null {
+    if (!isWeaponId(weapon.weaponId)) return null;
+    try {
+      const resolved = resolveWeaponSpec(
+        weapon.itemId || weapon.weaponId,
+        weapon.weaponUid ?? undefined,
+        this.weaponMods,
+        this.stashItems,
+      );
+      if (
+        resolved !== null &&
+        typeof resolved.damage === 'number' &&
+        Number.isFinite(resolved.magazineSize)
+      ) {
+        return resolved;
+      }
+    } catch {
+      // Fall back to the base weapon definition below.
+    }
+    return { ...WEAPON_SPECS[weapon.weaponId], noiseMul: 1 };
+  }
+
+  private currentNoiseMul(): number {
+    const spec = this.currentSpec as ResolvedWeaponSpec | null;
+    const mul = spec?.noiseMul;
+    return typeof mul === 'number' && Number.isFinite(mul) ? mul : 1;
+  }
+
+  /** Read-only handle on the active lockpick channel state, if any. */
+  get lockChannel(): LockChannelState | null {
+    return this.lockChannelState;
   }
 
   /** Alias for `timeRemainingMs` (kept in sync by `update`). */
@@ -496,7 +624,12 @@ export class RaidSimulation {
       if (stack === null || equippedStackUids.has(stack.uid)) return;
       const info = specOfStack(stack);
       if (info === null || weapons[info.slot] !== null) return;
-      weapons[info.slot] = { weaponId: info.weaponId, itemId: info.itemId, magAmmo: 0 };
+      weapons[info.slot] = {
+        weaponId: info.weaponId,
+        itemId: info.itemId,
+        weaponUid: stack.uid,
+        magAmmo: 0,
+      };
       equippedStackUids.add(stack.uid);
     };
 
@@ -515,7 +648,12 @@ export class RaidSimulation {
     let emergencyFallback = false;
     // Guarantee at least one usable weapon even for a broken / empty save.
     if (weapons.primary === null && weapons.sidearm === null) {
-      weapons.sidearm = { weaponId: 'weapon_pistol', itemId: 'weapon_pistol', magAmmo: 0 };
+      weapons.sidearm = {
+        weaponId: 'weapon_pistol',
+        itemId: 'weapon_pistol',
+        weaponUid: null,
+        magAmmo: 0,
+      };
       emergencyFallback = true;
     }
 
@@ -534,7 +672,7 @@ export class RaidSimulation {
     for (const slot of ['primary', 'sidearm'] as const) {
       const weapon = weapons[slot];
       if (weapon === null || !isWeaponId(weapon.weaponId)) continue;
-      const spec = WEAPON_SPECS[weapon.weaponId];
+      const spec = this.specForWeapon(weapon) ?? WEAPON_SPECS[weapon.weaponId];
       const available = ammoBudget[spec.ammoId] ?? 0;
       const fill = Math.min(spec.magazineSize, available);
       weapon.magAmmo = fill;
@@ -544,12 +682,16 @@ export class RaidSimulation {
     // Armour.
     let armorDurability = 0;
     let armorReduction = 0;
+    let armorMoveSpeedPct = 0;
+    let armorSprintDrainPct = 0;
     const armorStack = findByUid(save.loadout.armorItemUid);
     if (armorStack !== null && isItemId(armorStack.itemId)) {
       const armor = getItemDef(armorStack.itemId).armor;
       if (armor !== undefined) {
         armorDurability = armor.durability;
         armorReduction = armor.reduction;
+        armorMoveSpeedPct = armor.moveSpeedPct ?? 0;
+        armorSprintDrainPct = armor.sprintDrainPct ?? 0;
       }
     }
 
@@ -557,6 +699,9 @@ export class RaidSimulation {
     const medical: MedicalCounts = {
       bandage: countFrom(save.loadout.medical, 'med_bandage', 'bandage'),
       medkit: countFrom(save.loadout.medical, 'medkit', 'med_kit'),
+      spray: countFrom(save.loadout.medical, 'med_spray', 'spray'),
+      painkiller: countFrom(save.loadout.medical, 'med_painkiller', 'painkiller'),
+      stim: countFrom(save.loadout.medical, 'med_stim', 'stim'),
     };
     const grenadeCount = countFrom(save.loadout.throwable, 'grenade', 'grenades');
 
@@ -564,6 +709,8 @@ export class RaidSimulation {
       weapons,
       armorDurability,
       armorReduction,
+      armorMoveSpeedPct,
+      armorSprintDrainPct,
       medical,
       grenadeCount,
       reserveAmmo: ammoBudget,
@@ -695,10 +842,13 @@ export class RaidSimulation {
       p.sprinting = false;
     }
 
-    let speed: number = PLAYER.moveSpeed;
+    const armorActive = p.armorDurability > 0;
+    const speedMul = armorActive ? 1 + this.armorMoveSpeedPct : 1;
+    let speed: number = PLAYER.moveSpeed * speedMul;
     if (p.sprinting) {
-      speed = PLAYER.sprintSpeed;
-      p.stamina = Math.max(0, p.stamina - (PLAYER.sprintDrainPerSec * dtMs) / 1000);
+      speed = PLAYER.sprintSpeed * speedMul;
+      const drainMul = armorActive ? Math.max(0, 1 + this.armorSprintDrainPct) : 1;
+      p.stamina = Math.max(0, p.stamina - (PLAYER.sprintDrainPerSec * drainMul * dtMs) / 1000);
       this.staminaRegenDelayMs = PLAYER.staminaRegenDelayMs;
       if (p.stamina <= 0) p.sprinting = false;
     } else if (this.staminaRegenDelayMs > 0) {
@@ -715,11 +865,11 @@ export class RaidSimulation {
     // Axis-separated collision gives sliding along walls (X then Y).
     if (dx !== 0) {
       const nextX = p.x + dx;
-      if (isPointWalkable(this.map, nextX, p.y, p.radius)) p.x = nextX;
+      if (this.isWorldWalkable(nextX, p.y, p.radius)) p.x = nextX;
     }
     if (dy !== 0) {
       const nextY = p.y + dy;
-      if (isPointWalkable(this.map, p.x, nextY, p.radius)) p.y = nextY;
+      if (this.isWorldWalkable(p.x, nextY, p.radius)) p.y = nextY;
     }
     if (Math.hypot(p.x - startX, p.y - startY) > 0.001) this.tutorial.moved = true;
   }
@@ -745,6 +895,26 @@ export class RaidSimulation {
   }
 
   private updateChannels(dtMs: number, interactHeld: boolean): void {
+    // --- Lockpick channel (hold E, stay within 46px of the door/lock). ------
+    if (this.lockChannelState !== null) {
+      const lock = this.lockChannelState;
+      if (!interactHeld) {
+        this.cancelLockChannel('松手，撬锁中断');
+      } else {
+        const point = this.lockTargetPoint(lock);
+        if (point === null || this.lockTargetAlreadyOpen(lock)) {
+          this.lockChannelState = null;
+        } else if (
+          distance(this.player.x, this.player.y, point.x, point.y) > PLAYER.interactRange
+        ) {
+          this.cancelLockChannel('离开范围，撬锁中断');
+        } else {
+          lock.elapsedMs += dtMs;
+          if (lock.elapsedMs >= lock.durationMs) this.completeLockChannel();
+        }
+      }
+    }
+
     // --- Container channel (hold E, stay in range). -------------------------
     if (this.containerChannel !== null) {
       const channel = this.containerChannel;
@@ -754,6 +924,8 @@ export class RaidSimulation {
         const container = this.containers.find((c) => c.id === channel.containerId);
         if (container === undefined) {
           this.cancelContainerChannel('容器不存在，搜刮中断');
+        } else if (!container.unlocked) {
+          this.cancelContainerChannel('容器未解锁，搜刮中断');
         } else if (
           distance(this.player.x, this.player.y, container.x, container.y) > PLAYER.interactRange
         ) {
@@ -767,13 +939,19 @@ export class RaidSimulation {
 
     if (
       this.containerChannel === null &&
+      this.lockChannelState === null &&
       interactHeld &&
       !this.interactLocked &&
       this.medicalChannel === null &&
       this.extractionState.status !== 'channeling'
     ) {
-      const near = this.getNearestContainer();
-      if (near !== null && !near.opened) this.startContainerChannel(near);
+      const target = this.findInteractTarget();
+      if (target !== null && target.kind === 'container') {
+        const near = target.container;
+        if (!near.opened && (near.lock === null || near.unlocked)) {
+          this.startContainerChannel(near);
+        }
+      }
     }
 
     // --- Medical channel (cannot overlap container/extract channels). ------
@@ -813,7 +991,14 @@ export class RaidSimulation {
   }
 
   private startContainerChannel(container: ContainerEntity): void {
-    if (this.containerChannel !== null || this.medicalChannel !== null) return;
+    if (
+      this.containerChannel !== null ||
+      this.medicalChannel !== null ||
+      this.lockChannelState !== null
+    ) {
+      return;
+    }
+    if (container.lock !== null && !container.unlocked) return;
     const durationMs =
       container.channelMs > 0 ? container.channelMs : INTERACTION.containerHold[container.kind];
     this.containerChannel = {
@@ -877,7 +1062,13 @@ export class RaidSimulation {
   shoot(): boolean {
     if (this.status !== 'running' || this.paused) return false;
     if (this.player.reloading !== null) return false;
-    if (this.medicalChannel !== null || this.containerChannel !== null) return false;
+    if (
+      this.medicalChannel !== null ||
+      this.containerChannel !== null ||
+      this.lockChannelState !== null
+    ) {
+      return false;
+    }
     if (this.player.fireCooldownMs > 0) return false;
 
     const weapon = this.currentWeapon;
@@ -895,35 +1086,45 @@ export class RaidSimulation {
       return false;
     }
 
-    const bullet = this.allocateBullet();
-    if (bullet === null) {
+    // Shotguns spend 1 round and fire `pellets` independently scattered projectiles.
+    const pellets = clamp(Math.floor(spec.pellets ?? 1), 1, 32);
+    const shots: BulletEntity[] = [];
+    for (let i = 0; i < pellets; i += 1) {
+      const bullet = this.allocateBullet();
+      if (bullet === null) break;
+      shots.push(bullet);
+    }
+    const firstBullet = shots[0];
+    if (firstBullet === undefined) {
       this.emitToast('弹道已达上限');
       return false;
     }
 
     const spreadRad = (spec.spreadDeg * Math.PI) / 180;
-    const deviation = (this.rng.next() - 0.5) * spreadRad;
-    const angle = this.player.angle + deviation;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
     const muzzleOffset = this.player.radius + 6;
-    let bx = this.player.x + cos * muzzleOffset;
-    let by = this.player.y + sin * muzzleOffset;
-    if (!isPointWalkable(this.map, bx, by, bullet.radius)) {
-      bx = this.player.x;
-      by = this.player.y;
-    }
+    for (const bullet of shots) {
+      const deviation = (this.rng.next() - 0.5) * spreadRad;
+      const angle = this.player.angle + deviation;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      let bx = this.player.x + cos * muzzleOffset;
+      let by = this.player.y + sin * muzzleOffset;
+      if (!this.isWorldWalkable(bx, by, COMBAT.playerBulletRadius)) {
+        bx = this.player.x;
+        by = this.player.y;
+      }
 
-    bullet.id = ++this.bulletSeq;
-    bullet.owner = 'player';
-    bullet.x = bx;
-    bullet.y = by;
-    bullet.vx = cos * spec.bulletSpeed;
-    bullet.vy = sin * spec.bulletSpeed;
-    bullet.damage = spec.damage;
-    bullet.radius = COMBAT.playerBulletRadius;
-    bullet.remainingRange = spec.maxRange;
-    bullet.active = true;
+      bullet.id = ++this.bulletSeq;
+      bullet.owner = 'player';
+      bullet.x = bx;
+      bullet.y = by;
+      bullet.vx = cos * spec.bulletSpeed;
+      bullet.vy = sin * spec.bulletSpeed;
+      bullet.damage = spec.damage;
+      bullet.radius = COMBAT.playerBulletRadius;
+      bullet.remainingRange = spec.maxRange;
+      bullet.active = true;
+    }
 
     weapon.magAmmo -= 1;
     this.player.fireCooldownMs = spec.fireIntervalMs;
@@ -935,7 +1136,7 @@ export class RaidSimulation {
       angle: this.player.angle,
       weaponId: spec.id,
       slot: this.player.weaponSlot,
-      id: String(bullet.id),
+      id: String(firstBullet.id),
       value: spec.damage,
     });
 
@@ -949,7 +1150,13 @@ export class RaidSimulation {
   reload(): boolean {
     if (this.status !== 'running' || this.paused) return false;
     if (this.player.reloading !== null) return false;
-    if (this.medicalChannel !== null || this.containerChannel !== null) return false;
+    if (
+      this.medicalChannel !== null ||
+      this.containerChannel !== null ||
+      this.lockChannelState !== null
+    ) {
+      return false;
+    }
 
     const weapon = this.currentWeapon;
     const spec = this.currentSpec;
@@ -1059,7 +1266,7 @@ export class RaidSimulation {
       for (let travelled = stepPx; travelled <= d; travelled += stepPx) {
         const px = this.player.x + ux * travelled;
         const py = this.player.y + uy * travelled;
-        if (isBlockedAt(this.map, px, py)) break;
+        if (isBlockedAt(this.map, px, py) || this.isDoorClosedAt(px, py)) break;
         lastGood = travelled;
       }
       if (lastGood < d) {
@@ -1133,52 +1340,131 @@ export class RaidSimulation {
   // -------------------------------------------------------------------------
 
   /**
-   * Start a medical channel. Default: bandage if available, otherwise medkit.
+   * Start a medical channel. Accepts a short kind (`bandage`) or an item id
+   * (`med_bandage`, `med_spray`, ...). Without an argument, preference order is:
+   * painkiller (when hp is below its threshold) → bandage → medkit → spray → stim.
    * The inventory count is only consumed when the channel completes; movement,
    * taking damage, switching weapons or starting extraction cancels it.
    */
   useMedical(kind?: MedicalUseKind): boolean {
     if (this.status !== 'running' || this.paused) return false;
-    if (this.player.hp >= this.player.maxHp) {
-      this.emitToast('生命已满');
-      return false;
-    }
     if (this.medicalChannel !== null) return false;
-    if (this.containerChannel !== null || this.extractionState.status === 'channeling') {
+    if (
+      this.containerChannel !== null ||
+      this.lockChannelState !== null ||
+      this.extractionState.status === 'channeling'
+    ) {
       this.emitToast('当前无法治疗');
       return false;
     }
 
-    let chosen: MedicalKind | null = null;
-    if (kind === 'bandage' || kind === 'med_bandage') {
-      chosen = this.medical.bandage > 0 ? 'bandage' : null;
-    } else if (kind === 'medkit') {
-      chosen = this.medical.medkit > 0 ? 'medkit' : null;
-    } else if (this.medical.bandage > 0) {
-      chosen = 'bandage';
-    } else if (this.medical.medkit > 0) {
-      chosen = 'medkit';
-    }
-    if (chosen === null) {
-      this.emitToast('没有医疗品');
-      return false;
+    if (kind !== undefined) {
+      const mapped = this.resolveMedicalUseKind(kind);
+      if (mapped === null || this.medical[mapped] <= 0) {
+        this.emitToast('没有医疗品');
+        return false;
+      }
+      return this.beginMedical(mapped);
     }
 
-    const itemId = chosen === 'bandage' ? 'med_bandage' : 'medkit';
-    const medSpec = getItemDef(itemId).medical;
+    // Auto selection honours each item's restrictions (cap / gate / full-hp).
+    const order: readonly MedicalKind[] = ['painkiller', 'bandage', 'medkit', 'spray', 'stim'];
+    let firstReason: string | undefined;
+    for (const candidate of order) {
+      if (this.medical[candidate] <= 0) continue;
+      const check = this.medicalUsability(candidate);
+      if (check.ok) {
+        return this.beginMedical(candidate);
+      }
+      if (firstReason === undefined && check.reason !== undefined) {
+        firstReason = check.reason;
+      }
+    }
+    if (firstReason === undefined) {
+      this.emitToast('没有医疗品');
+    } else {
+      this.emitToast(firstReason);
+    }
+    return false;
+  }
+
+  private resolveMedicalUseKind(kind: MedicalUseKind | string): MedicalKind | null {
+    const direct = medicalKindFromItemId(kind);
+    if (direct !== null) return direct;
+    switch (kind) {
+      case 'bandage':
+        return 'bandage';
+      case 'medkit':
+        return 'medkit';
+      case 'spray':
+        return 'spray';
+      case 'painkiller':
+        return 'painkiller';
+      case 'stim':
+        return 'stim';
+      default:
+        return null;
+    }
+  }
+
+  /** Whether `kind` can be started right now (pure check, no side effects). */
+  private medicalUsability(kind: MedicalKind): { ok: boolean; reason?: string } {
+    const itemId = MEDICAL_ITEM_BY_KIND[kind];
+    const def = getItemDef(itemId);
+    const medSpec = def.medical;
+    if (medSpec === undefined) return { ok: false, reason: '没有医疗品' };
+
+    const { hp, maxHp, stamina, maxStamina } = this.player;
+    if (medSpec.requiresHpBelow !== undefined && !(hp < medSpec.requiresHpBelow)) {
+      return { ok: false, reason: `${def.name}需生命低于 ${medSpec.requiresHpBelow} 才能使用` };
+    }
+    if (medSpec.healCap !== undefined && hp >= medSpec.healCap) {
+      return { ok: false, reason: `生命已达 ${medSpec.healCap}，无需使用${def.name}` };
+    }
+
+    const cap = Math.min(maxHp, medSpec.healCap ?? maxHp);
+    const nextHp = Math.max(hp, Math.min(hp + medSpec.heal, cap));
+    const hpGain = nextHp - hp;
+    const staminaRestore = medSpec.staminaRestore ?? 0;
+    const staminaGain = Math.min(maxStamina, stamina + staminaRestore) - stamina;
+
+    if (medSpec.requiresHpBelow === undefined && hpGain <= 0 && !medSpec.usableAtFullHp) {
+      return { ok: false, reason: '生命已满' };
+    }
+    if (hpGain <= 0 && staminaGain <= 0) {
+      return {
+        ok: false,
+        reason: medSpec.usableAtFullHp && staminaGain <= 0 ? '生命与体力已满' : '无需使用医疗品',
+      };
+    }
+    return { ok: true };
+  }
+
+  private beginMedical(kind: MedicalKind): boolean {
+    const usable = this.medicalUsability(kind);
+    if (!usable.ok) {
+      if (usable.reason !== undefined) this.emitToast(usable.reason);
+      return false;
+    }
+    const itemId = MEDICAL_ITEM_BY_KIND[kind];
+    const def = getItemDef(itemId);
+    const medSpec = def.medical;
     if (medSpec === undefined) return false;
 
     this.medicalChannel = {
-      kind: chosen,
+      kind,
       itemId,
+      label: `使用${def.name}`,
       heal: medSpec.heal,
+      staminaRestore: medSpec.staminaRestore ?? 0,
+      healCap: medSpec.healCap,
       durationMs: medSpec.channelMs,
       elapsedMs: 0,
     };
     this.emit({
       type: 'medical_start',
-      kind: chosen,
-      text: chosen === 'bandage' ? '使用绷带' : '使用急救包',
+      kind,
+      text: this.medicalChannel.label,
       value: medSpec.channelMs,
     });
     return true;
@@ -1189,17 +1475,21 @@ export class RaidSimulation {
     this.medicalChannel = null;
     if (med === null) return;
 
-    if (med.kind === 'bandage') {
-      this.medical.bandage = Math.max(0, this.medical.bandage - 1);
-    } else {
-      this.medical.medkit = Math.max(0, this.medical.medkit - 1);
+    this.medical[med.kind] = Math.max(0, this.medical[med.kind] - 1);
+    const cap = Math.min(this.player.maxHp, med.healCap ?? this.player.maxHp);
+    const targetHp = Math.min(this.player.hp + med.heal, this.player.maxHp, cap);
+    const heal = Math.max(0, targetHp - this.player.hp);
+    this.player.hp = Math.max(0, targetHp);
+    if (med.staminaRestore > 0) {
+      this.player.stamina = Math.min(
+        this.player.maxStamina,
+        this.player.stamina + med.staminaRestore,
+      );
     }
-    const heal = Math.max(0, Math.min(this.player.maxHp - this.player.hp, med.heal));
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
     this.emit({
       type: 'medical_done',
       kind: med.kind,
-      text: med.kind === 'bandage' ? '绷带包扎完成' : '急救包使用完成',
+      text: `${med.label}完成`,
       value: heal,
     });
   }
@@ -1232,6 +1522,7 @@ export class RaidSimulation {
 
     if (this.medicalChannel !== null) this.cancelMedical('开始撤离，治疗中断');
     this.containerChannel = null;
+    this.lockChannelState = null;
 
     this.extractionState = startExtractState(createExtractionState(), {
       insideZone: true,
@@ -1281,16 +1572,35 @@ export class RaidSimulation {
 
   private handleInteractPressed(): void {
     if (this.status !== 'running' || this.paused) return;
+    // An active extract channel is never switched by pressing E again.
+    if (this.extractionState.status === 'channeling') return;
 
-    const extract = this.getExtractAtPlayer();
+    const extract = this.getActiveExtractAtPlayer();
     if (extract !== null) {
       this.startExtract();
       return;
     }
 
-    if (this.medicalChannel !== null) return;
-    const container = this.getNearestContainer();
-    if (container === null) return;
+    if (this.medicalChannel !== null || this.containerChannel !== null) return;
+    if (this.lockChannelState !== null) return;
+
+    const target = this.findInteractTarget();
+    if (target === null) {
+      // Preserve legacy feedback when standing on an inactive extract with nothing else nearby.
+      if (this.getExtractAtPlayer() !== null) this.startExtract();
+      return;
+    }
+
+    if (target.kind === 'door') {
+      this.tryUnlockDoor(target.door);
+      return;
+    }
+
+    const container = target.container;
+    if (!container.unlocked && container.lock !== null) {
+      this.tryUnlockContainer(container);
+      return;
+    }
 
     if (container.opened) {
       // Already-searched containers re-open immediately (no channel, no reroll).
@@ -1324,6 +1634,364 @@ export class RaidSimulation {
   }
 
   // -------------------------------------------------------------------------
+  // Doors / locks / lockpicking (v1.1)
+  // -------------------------------------------------------------------------
+
+  private doorWorldPos(door: DoorDef): { x: number; y: number } {
+    const ts = this.map.tileSize || 32;
+    return { x: door.cx * ts + ts / 2, y: door.cy * ts + ts / 2 };
+  }
+
+  private getActiveExtractAtPlayer(): ExtractState | null {
+    for (const extract of this.extracts) {
+      if (
+        extract.active &&
+        distance(this.player.x, this.player.y, extract.x, extract.y) <= extract.radius
+      ) {
+        return extract;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The candidate E acts on when pressed: nearest unopened door or any container
+   * within 46px, door winning exact ties. Active extracts win separately in
+   * `handleInteractPressed` (priority 2) and are not part of this distance race.
+   */
+  findInteractTarget(): InteractTarget | null {
+    let bestDoor: DoorEntity | null = null;
+    let bestDoorDist = Number.POSITIVE_INFINITY;
+    for (const door of this.doors) {
+      if (door.opened) continue;
+      const pos = this.doorWorldPos(door);
+      const d = distance(this.player.x, this.player.y, pos.x, pos.y);
+      if (d <= PLAYER.interactRange && d < bestDoorDist) {
+        bestDoor = door;
+        bestDoorDist = d;
+      }
+    }
+
+    let bestContainer: ContainerEntity | null = null;
+    let bestContainerDist = Number.POSITIVE_INFINITY;
+    for (const container of this.containers) {
+      const d = distance(this.player.x, this.player.y, container.x, container.y);
+      if (d <= PLAYER.interactRange && d < bestContainerDist) {
+        bestContainer = container;
+        bestContainerDist = d;
+      }
+    }
+
+    if (bestDoor !== null && (bestContainer === null || bestDoorDist <= bestContainerDist)) {
+      return { kind: 'door', door: bestDoor, distance: bestDoorDist };
+    }
+    if (bestContainer !== null) {
+      return { kind: 'container', container: bestContainer, distance: bestContainerDist };
+    }
+    return null;
+  }
+
+  /** HUD prompt source of truth (`nearbyInteractable` in the snapshot). */
+  getNearbyInteractable(): NearbyInteractableSnapshot | null {
+    if (this.status !== 'running') return null;
+    const activeExtract = this.getActiveExtractAtPlayer();
+    if (activeExtract !== null) {
+      return {
+        kind: 'extract',
+        id: activeExtract.id,
+        label: activeExtract.name,
+        prompt: `按 E 开始撤离 · ${activeExtract.name}`,
+        available: true,
+      };
+    }
+    const target = this.findInteractTarget();
+    if (target === null) return null;
+    if (target.kind === 'door') {
+      return this.describeLockOrContainer(
+        target.door.lock,
+        target.door.id,
+        target.door.label,
+        'door',
+      );
+    }
+    const c = target.container;
+    if (!c.unlocked && c.lock !== null) {
+      return this.describeLockOrContainer(c.lock, c.id, c.label, 'container');
+    }
+    if (c.opened) {
+      return {
+        kind: 'container',
+        id: c.id,
+        label: c.label,
+        prompt: `按 E 查看 ${c.label}`,
+        available: true,
+      };
+    }
+    return {
+      kind: 'container',
+      id: c.id,
+      label: c.label,
+      prompt: `按住 E 搜刮 ${c.label}`,
+      available: true,
+    };
+  }
+
+  private describeLockOrContainer(
+    lock: LockSpec | null,
+    id: string,
+    label: string,
+    kind: 'door' | 'container',
+  ): NearbyInteractableSnapshot {
+    if (lock === null) {
+      return {
+        kind,
+        id,
+        label,
+        prompt: kind === 'door' ? label : `按住 E 搜刮 ${label}`,
+        available: true,
+      };
+    }
+    if (lock.kind === 'keycard') {
+      const cardName = this.itemDisplayName(
+        lock.itemId,
+        lock.itemId === 'keycard_cobalt' ? '钴蓝门卡' : '琥珀门卡',
+      );
+      const has = this.countCarriedItem(lock.itemId) > 0;
+      return {
+        kind,
+        id,
+        label,
+        prompt: has ? `按 E 刷开 ${label}（${cardName}）` : `需要「${cardName}」`,
+        available: has,
+      };
+    }
+    const hasPick = this.totalLockpicks() > 0;
+    return {
+      kind,
+      id,
+      label,
+      prompt: hasPick ? `按住 E 撬锁 ${label}（撬锁片×1）` : '需要 撬锁片 ×1',
+      available: hasPick,
+    };
+  }
+
+  private itemDisplayName(itemId: string, fallback: string): string {
+    if (!isItemId(itemId)) return fallback;
+    try {
+      return getItemDef(itemId).name;
+    } catch {
+      return fallback;
+    }
+  }
+
+  private countCarriedItem(itemId: string): number {
+    let total = 0;
+    for (const stack of this.backpack.items) {
+      if (stack.itemId === itemId) total += Math.max(0, stack.count);
+    }
+    for (const stack of this.secure.items) {
+      if (stack.itemId === itemId) total += Math.max(0, stack.count);
+    }
+    return total;
+  }
+
+  /** Total usable lockpicks across backpack, secure box and loadout tool count. */
+  private totalLockpicks(): number {
+    return this.countCarriedItem(LOCK_TUNING.lockpickItemId) + Math.max(0, this.toolLockpicks);
+  }
+
+  /** Consume one unit: backpack stacks first, then secure box, then `loadout.tools`. */
+  private consumeCarriedItem(itemId: string): boolean {
+    for (const grid of [this.backpack, this.secure]) {
+      const stack = grid.items.find((s) => s.itemId === itemId && s.count > 0);
+      if (stack === undefined) continue;
+      if (stack.count > 1) {
+        stack.count -= 1;
+      } else {
+        removeItem(grid, stack.uid);
+      }
+      return true;
+    }
+    if (itemId === LOCK_TUNING.lockpickItemId && this.toolLockpicks > 0) {
+      this.toolLockpicks -= 1;
+      return true;
+    }
+    return false;
+  }
+
+  private tryUnlockDoor(door: DoorEntity): boolean {
+    if (door.opened) return false;
+    if (door.lock.kind === 'keycard') {
+      if (this.countCarriedItem(door.lock.itemId) <= 0) {
+        this.emitToast(
+          `需要「${this.itemDisplayName(door.lock.itemId, door.lock.itemId === 'keycard_cobalt' ? '钴蓝门卡' : '琥珀门卡')}」`,
+        );
+        return false;
+      }
+      const pos = this.doorWorldPos(door);
+      this.openDoor(door);
+      this.emit({
+        type: 'unlock_done',
+        id: door.id,
+        text: `已刷开 ${door.label}`,
+        x: pos.x,
+        y: pos.y,
+      });
+      return true;
+    }
+
+    if (this.totalLockpicks() <= 0) {
+      this.emitToast('需要 撬锁片 ×1');
+      return false;
+    }
+    return this.startLockChannel('door', door.id, door.label, door.lock);
+  }
+
+  private tryUnlockContainer(container: ContainerEntity): boolean {
+    if (container.unlocked || container.lock === null) return false;
+    const lock = container.lock;
+    if (lock.kind === 'keycard') {
+      if (this.countCarriedItem(lock.itemId) <= 0) {
+        this.emitToast(
+          `需要「${this.itemDisplayName(lock.itemId, lock.itemId === 'keycard_cobalt' ? '钴蓝门卡' : '琥珀门卡')}」`,
+        );
+        return false;
+      }
+      container.unlocked = true;
+      this.emit({
+        type: 'unlock_done',
+        id: container.id,
+        text: `已刷开 ${container.label}`,
+        x: container.x,
+        y: container.y,
+      });
+      return true;
+    }
+
+    if (this.totalLockpicks() <= 0) {
+      this.emitToast('需要 撬锁片 ×1');
+      return false;
+    }
+    return this.startLockChannel('container', container.id, container.label, lock);
+  }
+
+  private openDoor(door: DoorEntity): void {
+    if (door.opened) return;
+    door.opened = true;
+    const idx = door.cy * this.map.width + door.cx;
+    if (
+      door.cx >= 0 &&
+      door.cy >= 0 &&
+      door.cx < this.map.width &&
+      door.cy < this.map.height &&
+      idx >= 0 &&
+      idx < this.nav.blocked.length
+    ) {
+      this.nav.blocked[idx] = false;
+    }
+    // Repath promptly so enemies path through the newly opened doorway.
+    for (const enemy of this.enemies) {
+      if (enemy.alive) enemy.repathMs = 0;
+    }
+  }
+
+  private startLockChannel(
+    targetKind: 'door' | 'container',
+    targetId: string,
+    label: string,
+    lock: Extract<LockSpec, { kind: 'lockpick' }>,
+  ): boolean {
+    if (this.lockChannelState !== null) return false;
+    if (
+      this.medicalChannel !== null ||
+      this.containerChannel !== null ||
+      this.extractionState.status === 'channeling'
+    ) {
+      return false;
+    }
+    if (this.interactLocked) return false;
+    const durationMs = lock.channelMs > 0 ? lock.channelMs : LOCK_TUNING.defaultChannelMs;
+    this.lockChannelState = {
+      targetKind,
+      targetId,
+      label,
+      durationMs,
+      elapsedMs: 0,
+      channelMs: durationMs,
+      noiseRadius:
+        Number.isFinite(lock.noiseRadius) && lock.noiseRadius > 0
+          ? lock.noiseRadius
+          : LOCK_TUNING.defaultNoiseRadius,
+    };
+    const point = this.lockTargetPoint(this.lockChannelState);
+    this.emit({
+      type: 'unlock_start',
+      id: targetId,
+      text: `撬锁 ${label}`,
+      x: point?.x,
+      y: point?.y,
+      value: durationMs,
+    });
+    return true;
+  }
+
+  private cancelLockChannel(reason: string): void {
+    if (this.lockChannelState === null) return;
+    this.lockChannelState = null;
+    this.emitToast(reason);
+  }
+
+  private lockTargetPoint(state: LockChannelState): { x: number; y: number } | null {
+    if (state.targetKind === 'door') {
+      const door = this.doors.find((d) => d.id === state.targetId);
+      return door === undefined ? null : this.doorWorldPos(door);
+    }
+    const container = this.containers.find((c) => c.id === state.targetId);
+    return container === undefined ? null : { x: container.x, y: container.y };
+  }
+
+  private lockTargetAlreadyOpen(state: LockChannelState): boolean {
+    if (state.targetKind === 'door') {
+      return this.doors.find((d) => d.id === state.targetId)?.opened === true;
+    }
+    return this.containers.find((c) => c.id === state.targetId)?.unlocked === true;
+  }
+
+  private completeLockChannel(): void {
+    const state = this.lockChannelState;
+    this.lockChannelState = null;
+    if (state === null) return;
+    const point = this.lockTargetPoint(state);
+    if (point === null) return;
+
+    // The lockpick is consumed only on success (stack of 1 removed cleanly).
+    if (!this.consumeCarriedItem(LOCK_TUNING.lockpickItemId)) {
+      this.emitToast('缺少撬锁片，撬锁中断');
+      return;
+    }
+
+    if (state.targetKind === 'door') {
+      const door = this.doors.find((d) => d.id === state.targetId);
+      if (door !== undefined) this.openDoor(door);
+    } else {
+      const container = this.containers.find((c) => c.id === state.targetId);
+      if (container !== undefined) container.unlocked = true;
+    }
+
+    this.emit({
+      type: 'unlock_done',
+      id: state.targetId,
+      text: `已撬开 ${state.label}`,
+      x: point.x,
+      y: point.y,
+    });
+
+    // Sound alert ignores LOS and only pulls non-combat enemies within noiseRadius.
+    const alerted = this.alertEnemiesNear(point.x, point.y, state.noiseRadius);
+    if (alerted > 0) this.emitToast('撬锁声惊动了附近敌人');
+  }
+
+  // -------------------------------------------------------------------------
   // Visibility / fog of war
   // -------------------------------------------------------------------------
 
@@ -1353,19 +2021,59 @@ export class RaidSimulation {
     return enemy.alive && this.isPositionVisible(enemy.x, enemy.y);
   }
 
-  /** Wall test for sight / blast rays. The target cell itself must not be a wall. */
+  /** True when a closed door occupies grid cell (cx, cy). */
+  isDoorClosedCell(cx: number, cy: number): boolean {
+    for (const door of this.doors) {
+      if (!door.opened && door.cx === cx && door.cy === cy) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Point (or circle of `radius`) overlaps the 32×32 square of a closed door.
+   * Open doors never block.
+   */
+  isDoorClosedAt(px: number, py: number, radius = 0): boolean {
+    if (this.doors.length === 0) return false;
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return true;
+    const ts = this.map.tileSize || 32;
+    for (const door of this.doors) {
+      if (door.opened) continue;
+      const left = door.cx * ts;
+      const top = door.cy * ts;
+      if (radius <= 0) {
+        if (px >= left && px < left + ts && py >= top && py < top + ts) return true;
+      } else {
+        const nx = clamp(px, left, left + ts);
+        const ny = clamp(py, top, top + ts);
+        const dx = px - nx;
+        const dy = py - ny;
+        if (dx * dx + dy * dy < radius * radius) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Walkability including closed doors (walls, bounds and door AABBs). */
+  isWorldWalkable(px: number, py: number, radius = 0): boolean {
+    return isPointWalkable(this.map, px, py, radius) && !this.isDoorClosedAt(px, py, radius);
+  }
+
+  /** Wall/door test for sight / blast rays. The target cell itself must not be blocked. */
   private hasPixelLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     const dx = x1 - x0;
     const dy = y1 - y0;
     const d = Math.hypot(dx, dy);
     if (!Number.isFinite(d)) return false;
-    if (d < 0.001) return true;
+    if (d < 0.001) return !this.isDoorClosedAt(x1, y1);
     const steps = Math.max(1, Math.ceil(d / 6));
     for (let i = 1; i < steps; i += 1) {
       const t = i / steps;
-      if (isBlockedAt(this.map, x0 + dx * t, y0 + dy * t)) return false;
+      const px = x0 + dx * t;
+      const py = y0 + dy * t;
+      if (isBlockedAt(this.map, px, py) || this.isDoorClosedAt(px, py)) return false;
     }
-    return !isBlockedAt(this.map, x1, y1);
+    return !isBlockedAt(this.map, x1, y1) && !this.isDoorClosedAt(x1, y1);
   }
 
   // -------------------------------------------------------------------------
@@ -1406,7 +2114,7 @@ export class RaidSimulation {
         bullet.y += dirY * step;
         bullet.remainingRange -= step;
 
-        if (!isPointWalkable(this.map, bullet.x, bullet.y, bullet.radius)) {
+        if (!this.isWorldWalkable(bullet.x, bullet.y, bullet.radius)) {
           bullet.active = false;
           break;
         }
@@ -1500,6 +2208,8 @@ export class RaidSimulation {
       grid: createGrid(LOOT_GRID.width, LOOT_GRID.height),
       opened: false,
       completed: false,
+      lock: null,
+      unlocked: true,
       label: `${def.name}的尸体`,
     });
 
@@ -1538,6 +2248,10 @@ export class RaidSimulation {
       this.cancelContainerChannel('受击中断搜刮');
       this.interactLocked = true;
     }
+    if (this.lockChannelState !== null) {
+      this.cancelLockChannel('受击，撬锁中断');
+      this.interactLocked = true;
+    }
 
     if (this.player.hp <= 0) this.finishRaid('killed');
   }
@@ -1547,26 +2261,46 @@ export class RaidSimulation {
   // -------------------------------------------------------------------------
 
   private alertEnemiesByNoise(): void {
+    const noiseMul = this.currentNoiseMul();
+    const inGrace = this.elapsedMs < AI.graceMs;
+    const graceScale = inGrace ? AI.graceHearingScale : 1;
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
       const def = ENEMY_DEFS[enemy.kind];
-      if (distance(enemy.x, enemy.y, this.player.x, this.player.y) > def.hearingRange) continue;
-      if (enemy.state === 'combat') continue;
-      enemy.lastKnownX = this.player.x;
-      enemy.lastKnownY = this.player.y;
-      const next = nextAIState(enemy.state, 'heardNoise');
-      if (next !== enemy.state) {
-        enemy.state = next;
-        enemy.stateTimeMs = 0;
-        enemy.path = [];
-        enemy.pathIndex = 0;
-        enemy.repathMs = 0;
-        enemy.lastPathGoalX = -1;
-        enemy.lastPathGoalY = -1;
-      } else {
-        enemy.stateTimeMs = 0;
-      }
+      const hearingRange = def.hearingRange * graceScale * noiseMul;
+      if (distance(enemy.x, enemy.y, this.player.x, this.player.y) > hearingRange) continue;
+      this.alertEnemyToNoise(enemy, this.player.x, this.player.y);
     }
+  }
+
+  /** Alert non-combat enemies within `radius` of (x, y), ignoring LOS. Returns how many. */
+  private alertEnemiesNear(x: number, y: number, radius: number): number {
+    let alerted = 0;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive || enemy.state === 'combat') continue;
+      if (distance(enemy.x, enemy.y, x, y) > radius) continue;
+      if (this.alertEnemyToNoise(enemy, x, y)) alerted += 1;
+    }
+    return alerted;
+  }
+
+  private alertEnemyToNoise(enemy: EnemyEntity, targetX: number, targetY: number): boolean {
+    if (enemy.state === 'combat') return false;
+    enemy.lastKnownX = targetX;
+    enemy.lastKnownY = targetY;
+    const next = nextAIState(enemy.state, 'heardNoise');
+    if (next !== enemy.state) {
+      enemy.state = next;
+      enemy.stateTimeMs = 0;
+      enemy.path = [];
+      enemy.pathIndex = 0;
+      enemy.repathMs = 0;
+      enemy.lastPathGoalX = -1;
+      enemy.lastPathGoalY = -1;
+      return true;
+    }
+    enemy.stateTimeMs = 0;
+    return enemy.state === 'alert';
   }
 
   private updateEnemies(dtMs: number): void {
@@ -1585,6 +2319,7 @@ export class RaidSimulation {
     enemy.fireCooldownMs = Math.max(0, enemy.fireCooldownMs - dtMs);
     enemy.repathMs = Math.max(0, enemy.repathMs - dtMs);
 
+    const visionRange = def.visionRange * (this.elapsedMs < AI.graceMs ? AI.graceVisionScale : 1);
     const dToPlayer = distance(enemy.x, enemy.y, player.x, player.y);
     const angleToPlayer = Math.atan2(player.y - enemy.y, player.x - enemy.x);
     const halfCone = (def.visionConeDeg * Math.PI) / 360;
@@ -1592,9 +2327,9 @@ export class RaidSimulation {
       dToPlayer < AI.visionCloseRadius ||
       Math.abs(angleDelta(enemy.angle, angleToPlayer)) <= halfCone;
     const los =
-      dToPlayer <= def.visionRange &&
+      dToPlayer <= visionRange &&
       hasLineOfSight(this.nav, pointToCell(enemy.x, enemy.y), pointToCell(player.x, player.y));
-    const sees = dToPlayer <= def.visionRange && inCone && los;
+    const sees = dToPlayer <= visionRange && inCone && los;
 
     if (sees) {
       enemy.lostSightMs = 0;
@@ -1764,11 +2499,11 @@ export class RaidSimulation {
   private moveEnemyBy(enemy: EnemyEntity, dx: number, dy: number): void {
     if (dx !== 0) {
       const nextX = enemy.x + dx;
-      if (isPointWalkable(this.map, nextX, enemy.y, enemy.radius)) enemy.x = nextX;
+      if (this.isWorldWalkable(nextX, enemy.y, enemy.radius)) enemy.x = nextX;
     }
     if (dy !== 0) {
       const nextY = enemy.y + dy;
-      if (isPointWalkable(this.map, enemy.x, nextY, enemy.radius)) enemy.y = nextY;
+      if (this.isWorldWalkable(enemy.x, nextY, enemy.radius)) enemy.y = nextY;
     }
   }
 
@@ -1780,7 +2515,7 @@ export class RaidSimulation {
       const t = i / steps;
       const px = enemy.x + (tx - enemy.x) * t;
       const py = enemy.y + (ty - enemy.y) * t;
-      if (!isPointWalkable(this.map, px, py, enemy.radius)) return false;
+      if (!this.isWorldWalkable(px, py, enemy.radius)) return false;
     }
     return true;
   }
@@ -1819,6 +2554,7 @@ export class RaidSimulation {
 
   private isBlockedCell(cx: number, cy: number): boolean {
     if (cx < 0 || cy < 0 || cx >= this.map.width || cy >= this.map.height) return true;
+    if (this.isDoorClosedCell(cx, cy)) return true;
     const row = this.map.rows[cy];
     const ch = row === undefined ? '#' : row.charAt(cx);
     return !isWalkableTile(ch);
@@ -1847,7 +2583,7 @@ export class RaidSimulation {
     const sin = Math.sin(angle);
     let bx = enemy.x + cos * (enemy.radius + 2);
     let by = enemy.y + sin * (enemy.radius + 2);
-    if (!isPointWalkable(this.map, bx, by, COMBAT.enemyBulletRadius)) {
+    if (!this.isWorldWalkable(bx, by, COMBAT.enemyBulletRadius)) {
       bx = enemy.x;
       by = enemy.y;
     }
@@ -2057,11 +2793,11 @@ export class RaidSimulation {
     const def = getItemDef(stack.itemId);
 
     if (def.category === 'medical' && def.medical !== undefined) {
-      if (this.player.hp >= this.player.maxHp) {
-        this.emitToast('生命已满');
-        return false;
-      }
-      if (this.medicalChannel !== null || this.containerChannel !== null) {
+      if (
+        this.medicalChannel !== null ||
+        this.containerChannel !== null ||
+        this.lockChannelState !== null
+      ) {
         this.emitToast('当前无法治疗');
         return false;
       }
@@ -2069,7 +2805,16 @@ export class RaidSimulation {
         this.emitToast('撤离读条中无法治疗');
         return false;
       }
-      const kind: MedicalKind = stack.itemId === 'medkit' ? 'medkit' : 'bandage';
+      const kind =
+        medicalKindFromItemId(stack.itemId) ??
+        this.resolveMedicalUseKind(stack.itemId) ??
+        (stack.itemId === 'medkit' ? 'medkit' : 'bandage');
+      // Validate before moving the stack so failures never touch the grid.
+      const usable = this.medicalUsability(kind);
+      if (!usable.ok) {
+        if (usable.reason !== undefined) this.emitToast(usable.reason);
+        return false;
+      }
       const origin = { ...stack };
       const removed = removeItem(grid, uid);
       if (removed === null) return false;
@@ -2113,7 +2858,9 @@ export class RaidSimulation {
     if (def.category === 'weapon') {
       const weaponId = def.weaponId;
       if (weaponId === undefined || !isWeaponId(weaponId)) return false;
-      const spec = WEAPON_SPECS[weaponId];
+      // Resolve with the source stack uid (an initial loadout weapon also keeps its mods).
+      const candidateWeapon = { weaponId, itemId: def.id, weaponUid: stack.uid };
+      const spec = this.specForWeapon(candidateWeapon) ?? WEAPON_SPECS[weaponId];
       const slot: WeaponSlotId = spec.slot === 'primary' ? 'primary' : 'sidearm';
       const existing = this.player.weapons[slot];
       let magAmmo = existing !== null && existing.weaponId === weaponId ? existing.magAmmo : 0;
@@ -2122,7 +2869,7 @@ export class RaidSimulation {
         // the replaced gun's magazine go back into the shared loose reserve; the
         // new gun can only load what that reserve can actually supply.
         if (existing !== null && isWeaponId(existing.weaponId)) {
-          const oldSpec = WEAPON_SPECS[existing.weaponId];
+          const oldSpec = this.specForWeapon(existing) ?? WEAPON_SPECS[existing.weaponId];
           this.reserveAmmo[oldSpec.ammoId] =
             (this.reserveAmmo[oldSpec.ammoId] ?? 0) + Math.max(0, existing.magAmmo);
         }
@@ -2130,7 +2877,12 @@ export class RaidSimulation {
         magAmmo = Math.min(spec.magazineSize, available);
         this.reserveAmmo[spec.ammoId] = available - magAmmo;
       }
-      this.player.weapons[slot] = { weaponId, itemId: def.id, magAmmo };
+      this.player.weapons[slot] = {
+        weaponId,
+        itemId: def.id,
+        weaponUid: stack.uid,
+        magAmmo,
+      };
       this.player.weaponSlot = slot;
       this.player.reloading = null;
       if (this.medicalChannel !== null) this.cancelMedical('切换武器中断');
@@ -2248,17 +3000,24 @@ export class RaidSimulation {
       }
       for (const weapon of [this.player.weapons.primary, this.player.weapons.sidearm]) {
         if (weapon === null || !isWeaponId(weapon.weaponId)) continue;
-        const spec = WEAPON_SPECS[weapon.weaponId];
+        const spec = this.specForWeapon(weapon) ?? WEAPON_SPECS[weapon.weaponId];
         const rounds = Math.max(0, Math.floor(weapon.magAmmo));
         if (rounds > 0) ammoOut[spec.ammoId] = (ammoOut[spec.ammoId] ?? 0) + rounds;
       }
       settled.loadout.ammo = ammoOut;
 
       const medicalOut: Record<string, number> = {};
-      if (this.medical.bandage > 0) medicalOut['med_bandage'] = this.medical.bandage;
-      if (this.medical.medkit > 0) medicalOut['medkit'] = this.medical.medkit;
+      for (const kind of MEDICAL_KINDS) {
+        const count = this.medical[kind];
+        if (count > 0) medicalOut[MEDICAL_ITEM_BY_KIND[kind]] = count;
+      }
       settled.loadout.medical = medicalOut;
       settled.loadout.throwable = this.grenadeCount > 0 ? { grenade: this.grenadeCount } : {};
+      // Loose `loadout.tools.lockpick` remainder only; grid lockpicks are added to stash above.
+      writeLoadoutTools(
+        settled.loadout,
+        this.toolLockpicks > 0 ? { [LOCK_TUNING.lockpickItemId]: this.toolLockpicks } : {},
+      );
 
       settled.stats = {
         ...settled.stats,
@@ -2269,13 +3028,34 @@ export class RaidSimulation {
       };
       // Initial gear stays in the stash; loadout uid references remain from sourceSave.
     } else {
-      for (const uid of [
-        this.initialLoadoutUids.primary,
-        this.initialLoadoutUids.sidearm,
-        this.initialLoadoutUids.armor,
-      ]) {
-        if (uid === null) continue;
+      const lostLoadoutUids = new Set(
+        [
+          this.initialLoadoutUids.primary,
+          this.initialLoadoutUids.sidearm,
+          this.initialLoadoutUids.armor,
+        ].filter((uid): uid is string => typeof uid === 'string' && uid.length > 0),
+      );
+      for (const uid of lostLoadoutUids) {
         if (removeItem(settled.stash, uid) !== null) removedUids.push(uid);
+      }
+      // Initial weapons lost on death/timeout also lose their installed attachments
+      // and their weaponMods pointer entries. Other weapons' mods are untouched.
+      if (settled.weaponMods === undefined || settled.weaponMods === null) {
+        settled.weaponMods = {};
+      }
+      const initialWeaponUids = [this.initialLoadoutUids.primary, this.initialLoadoutUids.sidearm];
+      for (const uid of new Set(initialWeaponUids)) {
+        if (uid === null || typeof uid !== 'string') continue;
+        const mods = settled.weaponMods[uid];
+        if (mods !== undefined && mods !== null && typeof mods === 'object') {
+          for (const attUid of Object.values(mods)) {
+            if (typeof attUid !== 'string' || attUid.length === 0) continue;
+            if (removeItem(settled.stash, attUid) !== null && !removedUids.includes(attUid)) {
+              removedUids.push(attUid);
+            }
+          }
+        }
+        delete settled.weaponMods[uid];
       }
       settled.loadout.primaryItemUid = null;
       settled.loadout.sidearmItemUid = null;
@@ -2283,6 +3063,7 @@ export class RaidSimulation {
       settled.loadout.ammo = {};
       settled.loadout.medical = {};
       settled.loadout.throwable = {};
+      writeLoadoutTools(settled.loadout, {});
 
       addStacksToStash(this.secure.items);
 
@@ -2293,6 +3074,20 @@ export class RaidSimulation {
         timeouts: settled.stats.timeouts + (reason === 'timeout' ? 1 : 0),
         kills: settled.stats.kills + this.kills,
       };
+    }
+
+    // Collection archive: only collectibles actually brought out / kept are recorded.
+    if (settled.collection === undefined || settled.collection === null) {
+      settled.collection = {};
+    }
+    const keptStacks =
+      reason === 'extracted' ? [...this.backpack.items, ...this.secure.items] : this.secure.items;
+    for (const stack of keptStacks) {
+      if (stack.count <= 0 || !isItemId(stack.itemId)) continue;
+      const def = getItemDef(stack.itemId);
+      if (def.category === 'collectible') {
+        settled.collection[stack.itemId] = true;
+      }
     }
 
     this.lastSettlement = {
@@ -2341,6 +3136,9 @@ export class RaidSimulation {
         magAmmo: weapon?.magAmmo ?? 0,
         magazineSize: spec?.magazineSize ?? 0,
         reserveAmmo: spec === null ? 0 : (this.reserveAmmo[spec.ammoId] ?? 0),
+        damage: spec?.damage ?? 0,
+        maxRange: spec?.maxRange ?? 0,
+        fireIntervalMs: spec?.fireIntervalMs ?? 0,
         isReloading: reload !== null,
         reloading: reload === null ? null : { ...reload },
         reloadRemainingMs: reload?.remainingMs ?? 0,
@@ -2350,14 +3148,25 @@ export class RaidSimulation {
             : 0,
         bandages: this.medical.bandage,
         medkits: this.medical.medkit,
-        medicalCount: this.medical.bandage + this.medical.medkit,
+        medicalItems: {
+          med_bandage: this.medical.bandage,
+          medkit: this.medical.medkit,
+          med_spray: this.medical.spray,
+          med_painkiller: this.medical.painkiller,
+          med_stim: this.medical.stim,
+        },
+        medicalCount: totalMedicalCount(this.medical),
         grenades: this.grenadeCount,
         throwableCount: this.grenadeCount,
         channel,
       },
       zoneName: this.zoneName,
       activeExtracts: this.extracts.map((extract) => ({ ...extract })),
+      mapId: this.mapId,
+      mapName: this.mapName,
+      difficulty: this.difficulty,
       nearbyContainer: this.getNearbyContainerInfo(),
+      nearbyInteractable: this.getNearbyInteractable(),
       tutorial: { ...this.tutorial },
       channel,
     };
@@ -2374,7 +3183,7 @@ export class RaidSimulation {
       const med = this.medicalChannel;
       return {
         kind: 'medical',
-        label: med.kind === 'bandage' ? '使用绷带' : '使用急救包',
+        label: med.label,
         progress: clamp(med.elapsedMs / Math.max(1, med.durationMs), 0, 1),
         elapsedMs: med.elapsedMs,
         durationMs: med.durationMs,
@@ -2388,6 +3197,16 @@ export class RaidSimulation {
         progress: clamp(channel.elapsedMs / Math.max(1, channel.durationMs), 0, 1),
         elapsedMs: channel.elapsedMs,
         durationMs: channel.durationMs,
+      };
+    }
+    if (this.lockChannelState !== null) {
+      const lock = this.lockChannelState;
+      return {
+        kind: 'unlock',
+        label: `撬锁 ${lock.label}`,
+        progress: clamp(lock.elapsedMs / Math.max(1, lock.durationMs), 0, 1),
+        elapsedMs: lock.elapsedMs,
+        durationMs: lock.durationMs,
       };
     }
     if (this.extractionState.status === 'channeling' && this.extractId !== null) {
@@ -2410,6 +3229,7 @@ export class RaidSimulation {
     this.player.sprinting = false;
     this.medicalChannel = null;
     this.containerChannel = null;
+    this.lockChannelState = null;
     this.player.reloading = null;
     this.interactLocked = false;
 

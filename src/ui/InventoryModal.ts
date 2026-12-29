@@ -233,6 +233,7 @@ export class InventoryModal {
       );
     }
     const isOpen = container.opened;
+    const unlocked = container.unlocked !== false;
     const selected = this.selected;
     const grid = buildGrid(
       {
@@ -256,7 +257,7 @@ export class InventoryModal {
         el('h3', { text: `容器 · ${container.label}` }),
         el('span', {
           class: `dim ${isOpen ? 'good' : ''}`,
-          text: isOpen ? '已开启' : '尚未开启',
+          text: isOpen ? '已开启' : unlocked ? '尚未开启' : '未解锁',
         }),
       ),
       grid,
@@ -264,7 +265,11 @@ export class InventoryModal {
         ? el('p', {
             class: 'inv-note',
             testid: 'inv-container-locked',
-            text: '尚未开启：关闭面板后按住 E 读条搜刮，开启后才能拿取物品。',
+            text: !unlocked
+              ? container.lock?.kind === 'keycard'
+                ? `上锁：需要${getItemDef(container.lock.itemId).name}（按 E 刷开）`
+                : '上锁：需要撬锁片，关闭面板后按住 E 2.4 秒撬锁'
+              : '尚未开启：关闭面板后按住 E 读条搜刮，开启后才能拿取物品。',
           })
         : container.grid.items.length === 0
           ? el('p', {
@@ -410,6 +415,20 @@ export class InventoryModal {
             el('span', {
               class: `quality-chip q-${def.quality}`,
               text: `${QUALITY_LABELS[def.quality]} ${qualityPips(def.quality)}`,
+            }),
+            el('span', {
+              class: `item-kind-tag kind-${def.category}`,
+              testid: 'item-kind-tag',
+              text:
+                def.category === 'collectible'
+                  ? '收藏品 ◆'
+                  : def.category === 'valuable'
+                    ? '可出售物资'
+                    : def.category === 'attachment'
+                      ? '配件'
+                      : def.category === 'tool'
+                        ? '工具/门禁'
+                        : '',
             }),
           ),
         ),
