@@ -89,3 +89,18 @@
 - 相关提交：`fa95c77`（core/map/audio/sim）、`e2c0c27`（sim tests）、`4eed647`（M1 可玩闭环 + 前端/场景/证据）；本轮审查后修复见紧随其后的 `fix(m1)` 提交。
 
 ---
+
+---
+
+### 2026-12-30 ｜ v1.0.0 发布收敛（R）
+
+- 需求：用户“继续”；把已验证的可玩版本推进为可交付 v1.0.0（发布资料、覆盖率/性能/跨浏览器证据、tag、GitHub Release）。
+- 执行：Lead 从已合入 main（`fd272f1`，含 M0+M1、245 tests、E2E 3）创建 `release/v1.0.0`；版本号同步 package/package-lock/`GAME_VERSION`/index chip 为 `1.0.0`；新增 `CHANGELOG.md`、`CREDITS.md`、`docs/originality.md`、`npm run perf`、`tools/perf-sample.mjs`、`tools/smoke-cross-browser.mjs`；生成本报告/覆盖率/性能/跨浏览器证据。
+- 发布门禁（最终树，`docs/evidence/release/verify-full.log`）：`npm run verify:full` exit 0；22 files / 245 tests；E2E 3/3；Chrome smoke PASS；typecheck/lint/format/offline 全通过；产物 `dist/game.html` 1,636,371 B、sha256 `0228b300…26ae92a7`。
+- 覆盖率：核心逻辑（core+data+sim+audio）lines **87.0%** / statements 83.3%；全仓 src 70.1%（UI/场景未计入阈值，由 E2E 覆盖）。
+- 性能：3 次 8s 主动输入采样，p50 16.7ms、p95 16.7–16.8ms（中位 16.8）、p99 83.3–83.4ms；无头环境偶发长帧，未宣称严格满足 16.7ms 或真实 GPU 指标。
+- 跨浏览器：WebKit 完整短环（base→raid→移动→Tab暂停→8s撤离→结算→reload 持久化）PASS，0 console/page error；Chrome 全门禁 PASS。Firefox 159 安装成功但 Playwright launch 在页面打开前报 `Could not find profile folder.`（环境/权限，不是游戏错误）→ 记未验证，不记通过。
+- 已知阻塞：GitHub OAuth 仍缺 `workflow` scope（Actions 未跑）；`.github/workflows/ci.yml` 未跟踪，受控副本 `docs/ops/ci-workflow.yml` 已入库。真实 Safari 手工、Firefox、R1–R3 真人试玩/听感、M6 optional 未做。
+- 相关提交：`release/v1.0.0` 的 docs/release 提交与 `v1.0.0` annotated tag、GitHub Release 附件 `dist/game.html`（发布后以 GitHub 页面为准）。
+
+---
