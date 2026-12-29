@@ -1,5 +1,6 @@
 import { ECONOMY, STASH } from '../data/balance';
 import { getItemDef, isItemId, itemFootprint } from '../data/items';
+import { validateWeaponMods } from './attachments';
 import type {
   GridState,
   ItemStack,
@@ -48,6 +49,7 @@ export function createDefaultLoadout(sidearmUid: string | null = STARTER_PISTOL_
     ammo: { ammo_pistol: ECONOMY.starterKit.pistolAmmo },
     medical: { med_bandage: ECONOMY.starterKit.bandages },
     throwable: {},
+    tools: {},
   };
 }
 
@@ -83,6 +85,8 @@ export function createDefaultSave(): SaveData {
       lootValue: 0,
     },
     settings: { muted: false, tutorialSeen: false },
+    weaponMods: {},
+    collection: {},
   };
 }
 
@@ -130,6 +134,7 @@ function sanitizeLoadout(raw: unknown): LoadoutState {
     ammo: cleanCountRecord(obj.ammo),
     medical: cleanCountRecord(obj.medical),
     throwable: cleanCountRecord(obj.throwable),
+    tools: cleanCountRecord(obj.tools),
   };
 }
 
@@ -147,10 +152,30 @@ function sanitizeStats(raw: unknown): LifetimeStats {
 
 function sanitizeSettings(raw: unknown): SettingsState {
   const obj = isPlainObject(raw) ? raw : {};
-  return {
+  const settings: SettingsState = {
     muted: typeof obj.muted === 'boolean' ? obj.muted : false,
     tutorialSeen: typeof obj.tutorialSeen === 'boolean' ? obj.tutorialSeen : false,
   };
+  if (
+    typeof obj.selectedMapId === 'string' &&
+    obj.selectedMapId.trim().length > 0 &&
+    obj.selectedMapId.length <= 128
+  ) {
+    settings.selectedMapId = obj.selectedMapId;
+  }
+  return settings;
+}
+
+/** Only `true` entries for known `collectible` items survive. */
+function sanitizeCollection(raw: unknown): Record<string, true> {
+  const out: Record<string, true> = {};
+  if (!isPlainObject(raw)) return out;
+  for (const key of Object.keys(raw).sort()) {
+    if (raw[key] !== true || !isItemId(key)) continue;
+    if (getItemDef(key).category !== 'collectible') continue;
+    out[key] = true;
+  }
+  return out;
 }
 
 function footprintFits(
@@ -278,13 +303,16 @@ function sanitizeGrid(raw: unknown): GridState {
 export function validateSave(raw: unknown): SaveData {
   if (!isPlainObject(raw)) return createDefaultSave();
   const defaults = createDefaultSave();
+  const stash = raw.stash === undefined ? defaults.stash : sanitizeGrid(raw.stash);
   return {
     version: 1,
     money: nonNegMoney(raw.money, defaults.money),
-    stash: raw.stash === undefined ? defaults.stash : sanitizeGrid(raw.stash),
+    stash,
     loadout: raw.loadout === undefined ? defaults.loadout : sanitizeLoadout(raw.loadout),
     stats: raw.stats === undefined ? defaults.stats : sanitizeStats(raw.stats),
     settings: raw.settings === undefined ? defaults.settings : sanitizeSettings(raw.settings),
+    weaponMods: validateWeaponMods(raw.weaponMods, stash),
+    collection: sanitizeCollection(raw.collection),
   };
 }
 

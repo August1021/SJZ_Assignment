@@ -7,8 +7,10 @@
  *   raider — timber/leather, red bandana, lightning chest mark (no crest)
  *   guard  — steel plates, gold helmet stripe, gold diamond badge
  *   elite  — wider purple pauldrons + gold horns + crown badge, bulky frame
+ *   scavenger — moss camo, leather helmet, ochre trim, chevron badge
+ *   sentinel  — long-barrel steel suit, white trim, crosshair cross badge
  *
- * Keys: enemy_<kind>_<facing>[_walk] for kind in raider|guard|elite and
+ * Keys: enemy_<kind>_<facing>[_walk] for kind in raider|guard|elite|scavenger|sentinel and
  *       facing in s|n|e|w; plus the convenience aliases enemy_raider,
  *       enemy_guard and enemy_elite (== *_s idle).
  */
@@ -18,7 +20,7 @@ import type { TextureDefinition } from '../types.ts';
 import { drawBlock, drawShadow } from './shared.ts';
 import { drawOperative, type Facing4, type OperativeTheme } from './operative.ts';
 
-export type EnemyKind = 'raider' | 'guard' | 'elite';
+export type EnemyKind = 'raider' | 'guard' | 'elite' | 'scavenger' | 'sentinel';
 
 export const ENEMY_THEMES: Readonly<Record<EnemyKind, OperativeTheme>> = {
   raider: {
@@ -106,6 +108,62 @@ export const ENEMY_THEMES: Readonly<Record<EnemyKind, OperativeTheme>> = {
     crest: 'horns',
     band: null,
   },
+  scavenger: {
+    armor: 'moss',
+    armorHi: 'leaf',
+    armorLo: 'ground',
+    shoulder: 'moss',
+    shoulderHi: 'leaf',
+    shoulderLo: 'abyss',
+    helmet: 'bark',
+    helmetHi: 'timber',
+    helmetLo: 'abyss',
+    visor: 'abyss',
+    visorGlow: 'gold',
+    trim: 'ochre',
+    trimHi: 'gold',
+    pack: 'timber',
+    packHi: 'ochre',
+    packLo: 'bark',
+    packStripe: 'moss',
+    boots: 'bark',
+    bootsHi: 'timber',
+    glove: 'bark',
+    gloveHi: 'ochre',
+    gun: 'wall',
+    gunHi: 'mid',
+    emblem: 'chevron',
+    crest: null,
+    band: 'moss',
+  },
+  sentinel: {
+    armor: 'wall',
+    armorHi: 'highlight',
+    armorLo: 'ground',
+    shoulder: 'mid',
+    shoulderHi: 'white',
+    shoulderLo: 'abyss',
+    helmet: 'mid',
+    helmetHi: 'highlight',
+    helmetLo: 'wall',
+    visor: 'abyss',
+    visorGlow: 'danger',
+    trim: 'white',
+    trimHi: 'danger',
+    pack: 'wall',
+    packHi: 'mid',
+    packLo: 'abyss',
+    packStripe: 'white',
+    boots: 'ground',
+    bootsHi: 'wall',
+    glove: 'wall',
+    gloveHi: 'highlight',
+    gun: 'highlight',
+    gunHi: 'white',
+    emblem: 'cross',
+    crest: 'stripe',
+    band: null,
+  },
 };
 
 export type EnemyTextureKey =
@@ -191,6 +249,8 @@ const KIND_CN: Readonly<Record<EnemyKind, string>> = {
   raider: '游荡者',
   guard: '守卫',
   elite: '精英',
+  scavenger: '拾荒者',
+  sentinel: '哨兵',
 };
 
 /**
@@ -241,6 +301,22 @@ export const ENEMY_TEXTURES = [
   enemyDef('enemy_elite_e_walk', 'elite', 'e', true),
   enemyDef('enemy_elite_w', 'elite', 'w', false),
   enemyDef('enemy_elite_w_walk', 'elite', 'w', true),
+  enemyDef('enemy_scavenger_s', 'scavenger', 's', false),
+  enemyDef('enemy_scavenger_s_walk', 'scavenger', 's', true),
+  enemyDef('enemy_scavenger_n', 'scavenger', 'n', false),
+  enemyDef('enemy_scavenger_n_walk', 'scavenger', 'n', true),
+  enemyDef('enemy_scavenger_e', 'scavenger', 'e', false),
+  enemyDef('enemy_scavenger_e_walk', 'scavenger', 'e', true),
+  enemyDef('enemy_scavenger_w', 'scavenger', 'w', false),
+  enemyDef('enemy_scavenger_w_walk', 'scavenger', 'w', true),
+  enemyDef('enemy_sentinel_s', 'sentinel', 's', false),
+  enemyDef('enemy_sentinel_s_walk', 'sentinel', 's', true),
+  enemyDef('enemy_sentinel_n', 'sentinel', 'n', false),
+  enemyDef('enemy_sentinel_n_walk', 'sentinel', 'n', true),
+  enemyDef('enemy_sentinel_e', 'sentinel', 'e', false),
+  enemyDef('enemy_sentinel_e_walk', 'sentinel', 'e', true),
+  enemyDef('enemy_sentinel_w', 'sentinel', 'w', false),
+  enemyDef('enemy_sentinel_w_walk', 'sentinel', 'w', true),
   {
     key: 'enemy_dummy',
     width: 32,

@@ -4,9 +4,16 @@
  */
 
 import type { EquipSlot, ReadyInfo, ToastKind } from '../app/types';
+import {
+  countInstalledMods,
+  isSellBlockedByMods,
+  resolveWeaponSpecForSave,
+} from '../core/attachments';
 import { canBuy, buyPrice, SHOP_STOCK, sellValue } from '../core/economy';
 import type { ItemStack, SaveData } from '../core/types';
 import { getItemDef, itemFootprint, QUALITY_LABELS } from '../data/items';
+import { ENEMY_DEFS } from '../data/enemies';
+import { MAP_CATALOG } from '../data/raidMaps';
 import { isWeaponId, WEAPON_SPECS } from '../data/weapons';
 import { clear, el, formatMoney, qualityPips, type Child } from './dom';
 import { buildGrid, type DragPayload } from './gridView';
@@ -16,6 +23,8 @@ export interface BaseModel {
   ready: ReadyInfo;
   canClaimStarter: boolean;
   muted: boolean;
+  /** Selected v1.1 map id (persisted in settings.selectedMapId). */
+  selectedMapId: string;
 }
 
 export interface BaseActions {
@@ -29,6 +38,9 @@ export interface BaseActions {
   claimStarter(): void;
   autoPrep(): void;
   startRaid(): void;
+  selectMap(mapId: string): void;
+  openGunsmith(weaponUid?: string | null): void;
+  openCollection(): void;
   toggleMute(): void;
   openHelp(): void;
   moveStashItem(uid: string, x: number, y: number): void;
@@ -142,6 +154,7 @@ export class BaseScreen {
     }
     clear(this.root);
     this.root.appendChild(this.renderHead(model));
+    this.root.appendChild(this.renderMissions(model));
     this.root.appendChild(this.renderBody(model));
     this.root.appendChild(
       el(
@@ -208,12 +221,99 @@ export class BaseScreen {
           'button',
           {
             class: 'btn ghost small',
+            testid: 'collection-open',
+            attrs: { type: 'button', 'aria-label': '打开收藏图鉴' },
+            on: { click: () => this.actions.openCollection() },
+          },
+          `图鉴 ${this.foundCollectibles(model.save)}`,
+        ),
+        el(
+          'button',
+          {
+            class: 'btn ghost small',
             testid: 'base-help',
             attrs: { type: 'button' },
             on: { click: () => this.actions.openHelp() },
           },
           '操作说明',
         ),
+      ),
+    );
+  }
+
+  private foundCollectibles(save: SaveData): string {
+    const found = save.collection ?? {};
+    const collectibleIds = Object.keys(save.collection ?? {});
+    const count = Object.keys(found).filter((id) => found[id] === true).length;
+    return `${count}/${Math.max(6, collectibleIds.length)}`;
+  }
+
+  private renderMissions(model: BaseModel): HTMLElement {
+    const current = MAP_CATALOG.find((m) => m.id === model.selectedMapId) ?? MAP_CATALOG[0];
+    if (current === undefined) return el('div');
+    const riskLabel = (r: string): string => (r === 'low' ? '低' : r === 'medium' ? '中' : '高');
+    return el(
+      'section',
+      { class: 'mission-strip panel', testid: 'mission-strip' },
+      el(
+        'div',
+        { class: 'mission-label' },
+        el('strong', { text: '行动地图' }),
+        el('small', { class: 'dim', text: '每局随机' }),
+      ),
+      el(
+        'div',
+        { class: 'mission-cards' },
+        MAP_CATALOG.map((entry) => {
+          const selected = entry.id === current.id;
+          const stars = `${'★'.repeat(entry.difficulty)}${'☆'.repeat(Math.max(0, 5 - entry.difficulty))}`;
+          const enemyNames = entry.enemyKinds
+            .map((k) => ENEMY_DEFS[k]?.name ?? k)
+            .slice(0, 3)
+            .join('·');
+          return el(
+            'button',
+            {
+              class: `map-card${selected ? ' selected' : ''}`,
+              testid: `map-card-${entry.id}`,
+              dataset: { mapId: entry.id, selected: String(selected) },
+              attrs: {
+                type: 'button',
+                'aria-pressed': selected ? 'true' : 'false',
+                'aria-label': `${entry.name}，难度 ${entry.difficulty}/5`,
+              },
+              on: { click: () => this.actions.selectMap(entry.id) },
+            },
+            el(
+              'span',
+              { class: 'map-card-top' },
+              el('strong', { text: entry.name }),
+              el('b', { class: 'map-stars', text: stars }),
+            ),
+            el(
+              'span',
+              { class: 'map-card-sub' },
+              `${enemyNames || '安全区'} · 风险${riskLabel(entry.risk)}`,
+            ),
+          );
+        }),
+      ),
+      el(
+        'div',
+        {
+          class: 'map-detail',
+          testid: 'map-detail',
+          title: `${current.recommendText} ｜ ${current.lootHint}`,
+        },
+        el('span', { testid: 'map-detail-recommended', text: `推荐：${current.recommendText}` }),
+        el('span', { class: 'dim', testid: 'map-detail-loot', text: `掉落：${current.lootHint}` }),
+        current.difficulty >= 3
+          ? el('span', {
+              class: 'map-warning',
+              testid: 'map-warning',
+              text: '建议携带主武器与护甲（仍可进入）',
+            })
+          : null,
       ),
     );
   }
@@ -313,6 +413,16 @@ export class BaseScreen {
     const url = this.actions.iconUrl(def.iconKey);
 
     const actionChildren: HTMLElement[] = [];
+    if (def.category === 'weapon') {
+      actionChildren.push(
+        actionButton(
+          '改装配件',
+          'action-gunsmith',
+          () => this.actions.openGunsmith(stack.uid),
+          'btn primary small',
+        ),
+      );
+    }
     if (def.category === 'weapon' || def.category === 'armor') {
       const slot = itemSlot(stack);
       if (equipped !== null) {
@@ -335,7 +445,12 @@ export class BaseScreen {
         );
       }
     }
-    if (def.category === 'ammo' || def.category === 'medical' || def.category === 'throwable') {
+    if (
+      def.category === 'ammo' ||
+      def.category === 'medical' ||
+      def.category === 'throwable' ||
+      (def.category === 'tool' && stack.itemId === 'lockpick')
+    ) {
       actionChildren.push(
         actionButton(
           `补给（×${stack.count}）`,
@@ -354,6 +469,9 @@ export class BaseScreen {
     if (equipped !== null) {
       sellButton.disabled = true;
       sellButton.title = '已装备的物品需先卸下才能出售';
+    } else if (isSellBlockedByMods(save, stack.uid)) {
+      sellButton.disabled = true;
+      sellButton.title = '装有配件或已安装在其他武器上：请先在枪匠中卸下再出售';
     }
     actionChildren.push(sellButton);
 
@@ -385,6 +503,20 @@ export class BaseScreen {
               class: `quality-chip q-${def.quality}`,
               text: `${QUALITY_LABELS[def.quality]} ${qualityPips(def.quality)}`,
             }),
+            def.category === 'collectible' ||
+              def.category === 'valuable' ||
+              def.category === 'attachment'
+              ? el('span', {
+                  class: 'item-kind-tag',
+                  testid: 'item-kind-tag',
+                  text:
+                    def.category === 'collectible'
+                      ? '收藏品 ◆'
+                      : def.category === 'valuable'
+                        ? '可出售物资'
+                        : '配件',
+                })
+              : null,
             equipped !== null
               ? el('span', { class: 'equipped-flag', text: `已装备 · ${slotLabel(equipped)}` })
               : null,
@@ -421,9 +553,9 @@ export class BaseScreen {
       if (def !== null) {
         if (slot === 'armor' && def.armor !== undefined) {
           sub = `减伤 ${Math.round(def.armor.reduction * 100)}% · 耐久 ${def.armor.durability}`;
-        } else if (def.weaponId !== undefined && isWeaponId(def.weaponId)) {
-          const spec = WEAPON_SPECS[def.weaponId];
-          sub = `伤害 ${spec.damage} · 弹匣 ${spec.magazineSize}`;
+        } else if (stack !== null && def.weaponId !== undefined && isWeaponId(def.weaponId)) {
+          const spec = resolveWeaponSpecForSave(save, stack.itemId, stack.uid);
+          sub = `伤害 ${spec.damage} · 弹匣 ${spec.magazineSize}${countInstalledMods(save, stack.uid) > 0 ? ` · 配件 ${countInstalledMods(save, stack.uid)}` : ''}`;
         }
       }
       return el(
@@ -470,6 +602,7 @@ export class BaseScreen {
     const ammo = save.loadout.ammo;
     const medical = save.loadout.medical;
     const throwable = save.loadout.throwable;
+    const selectedMap = MAP_CATALOG.find((m) => m.id === model.selectedMapId) ?? MAP_CATALOG[0];
     const carryRow = (
       kind: string,
       testid: string,
@@ -516,12 +649,19 @@ export class BaseScreen {
         carryRow('弹药', 'carry-ammo', [
           ['9mm', ammo.ammo_pistol ?? 0],
           ['7.62', ammo.ammo_rifle ?? 0],
+          ['5.56', ammo.ammo_556 ?? 0],
+          ['霰弹', ammo.ammo_shell ?? 0],
+          ['重弹', ammo.ammo_heavy ?? 0],
         ]),
         carryRow('医疗', 'carry-medical', [
           ['绷带', medical.med_bandage ?? 0],
           ['急救包', medical.medkit ?? 0],
+          ['喷雾', medical.med_spray ?? 0],
+          ['镇痛', medical.med_painkiller ?? 0],
+          ['兴奋', medical.med_stim ?? 0],
         ]),
         carryRow('投掷', 'carry-throwable', [['破片罐', throwable.grenade ?? 0]]),
+        carryRow('工具', 'carry-tools', [['撬锁片', (save.loadout.tools ?? {}).lockpick ?? 0]]),
       ),
       el(
         'div',
@@ -535,6 +675,12 @@ export class BaseScreen {
             )
           : null,
         actionButton('一键整备', 'auto-prep', () => this.actions.autoPrep(), 'btn ghost small'),
+        actionButton(
+          '枪匠 · 配件',
+          'gunsmith-open',
+          () => this.actions.openGunsmith(),
+          'btn ghost small',
+        ),
       ),
       canClaimStarter
         ? el('p', {
@@ -568,11 +714,12 @@ export class BaseScreen {
           attrs: {
             type: 'button',
             disabled: !ready.ready,
-            title: ready.ready ? '进入封锁区，开始 10 分钟行动' : ready.message,
+            title: ready.ready ? `进入 ${selectedMap?.name ?? '封锁区'}，开始行动` : ready.message,
+            'data-map-id': selectedMap?.id ?? '',
           },
           on: { click: () => this.actions.startRaid() },
         },
-        el('span', { text: '开始行动' }),
+        el('span', { text: `开始行动 · ${selectedMap?.name ?? '封锁区'}` }),
         el('span', { class: 'start-arrow', text: '→', attrs: { 'aria-hidden': 'true' } }),
       ),
     );

@@ -71,6 +71,10 @@ export const AI = {
   visionCloseRadius: 90,
   shotDamageToPlayer: 1,
   minAdvanceDistance: 40,
+  /** v1.1: first minute is a gentle onboarding window (perception only, no damage change). */
+  graceMs: 60_000,
+  graceVisionScale: 0.8,
+  graceHearingScale: 0.55,
 } as const;
 
 /** Convenience scalar limits exposed in one place for tests/docs. */

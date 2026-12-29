@@ -291,7 +291,13 @@ describe('MAIN_MAP validation and world structure', () => {
     expect(es.length).toBeLessThanOrEqual(14);
     expect(new Set(es.map((e) => e.id)).size).toBe(es.length);
 
-    const kindCounts: Record<EnemyKind, number> = { raider: 0, guard: 0, elite: 0 };
+    const kindCounts: Record<EnemyKind, number> = {
+      raider: 0,
+      guard: 0,
+      elite: 0,
+      scavenger: 0,
+      sentinel: 0,
+    };
     const westX = MAIN_MAP.zones[0]?.rect.width ?? 24 * TILE;
     const eastX = MAIN_MAP.zones[2]?.rect.x ?? 50 * TILE;
 

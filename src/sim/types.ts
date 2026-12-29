@@ -16,7 +16,7 @@ import type {
   WeaponSlot,
 } from '../core/types';
 import type { EnemyKind } from '../data/enemies';
-import type { MainMapData } from '../data/map';
+import type { DoorDef, LockSpec, MainMapData } from '../data/map';
 
 /** Slots the simulation can hold a ranged weapon in. Mirrors core `WeaponSlot`. */
 export type WeaponSlotId = WeaponSlot;
@@ -30,7 +30,7 @@ export interface Point {
 
 /** What the current blocking interaction is (HUD progress bar / tutorial hints). */
 export interface ChannelSnapshot {
-  kind: 'container' | 'extract' | 'medical';
+  kind: 'container' | 'extract' | 'medical' | 'unlock';
   label: string;
   /** 0..1 completion ratio. */
   progress: number;
@@ -44,8 +44,9 @@ export interface ChannelSnapshot {
  *
  * Event types actually produced (canonical list):
  *   shot, enemy_shot, hit, player_hit, enemy_killed, reload, pickup,
- *   container_opened, extract_start, extract_abort, extract_success, explosion,
- *   throw, medical_start, medical_done, death, timeout, ui, toast.
+ *   container_opened, unlock_start, unlock_done, extract_start, extract_abort,
+ *   extract_success, explosion, throw, medical_start, medical_done, death,
+ *   timeout, ui, toast.
  *
  * `container_opened` is the single canonical container event (there is no
  * separate `loot_open` event); it is emitted both for the first open and for
@@ -74,6 +75,8 @@ export interface TutorialState {
 export interface EquippedWeapon {
   weaponId: string;
   itemId: string;
+  /** uid of the source weapon stack (null only for the emergency fallback). */
+  weaponUid?: string | null;
   /** Rounds currently in the magazine. */
   magAmmo: number;
 }
@@ -129,8 +132,26 @@ export interface ContainerEntity {
   grid: GridState;
   opened: boolean;
   completed: boolean;
+  /** v1.1: optional lock which must be cleared before searching. */
+  lock: LockSpec | null;
+  /** v1.1: true when there is no lock or the lock has been opened. */
+  unlocked: boolean;
   /** Human-readable label used by prompts and channels (`木箱`, `精英的尸体`, ...). */
   label: string;
+}
+
+export interface DoorEntity extends DoorDef {
+  opened: boolean;
+}
+
+export interface NearbyInteractableSnapshot {
+  kind: 'container' | 'door' | 'extract';
+  id: string;
+  label: string;
+  /** Ready-to-render HUD prompt, e.g. `按住 E 搜撬 木箱`. */
+  prompt: string;
+  /** False when the player lacks a required card/lockpick (HUD still shows the need). */
+  available: boolean;
 }
 
 export interface EnemyEntity {
@@ -217,6 +238,10 @@ export interface SimPlayerSnapshot {
   magAmmo: number;
   magazineSize: number;
   reserveAmmo: number;
+  /** Effective (attachment-resolved) weapon stats. */
+  damage: number;
+  maxRange: number;
+  fireIntervalMs: number;
   isReloading: boolean;
   reloading: ReloadState | null;
   reloadRemainingMs: number;
@@ -224,6 +249,8 @@ export interface SimPlayerSnapshot {
   reloadProgress: number;
   bandages: number;
   medkits: number;
+  /** v1.1: all carried medical counts keyed by item id. */
+  medicalItems: Record<string, number>;
   medicalCount: number;
   grenades: number;
   throwableCount: number;
@@ -249,7 +276,13 @@ export interface SimSnapshot {
   zoneName: string;
   /** All candidate extracts with their `active` flag (2–3 are open per raid). */
   activeExtracts: ExtractState[];
+  /** v1.1 map identity; legacy MAIN_MAP runs report the legacy defaults. */
+  mapId: string;
+  mapName: string;
+  difficulty: number;
   nearbyContainer: NearbyContainerSnapshot | null;
+  /** v1.1: single source of truth for door/container/extract prompt text. */
+  nearbyInteractable: NearbyInteractableSnapshot | null;
   tutorial: TutorialState;
   /** Convenience copy of `player.channel`. */
   channel: ChannelSnapshot | null;
@@ -289,14 +322,31 @@ export interface RaidSimulationOptions {
   save: SaveData;
   /** Defaults to `MAIN_MAP` from `src/data/map`. Tests pass a small fixture. */
   map?: MainMapData;
+  /** v1.1: when map is absent, build a randomized scenario for this map id. */
+  mapId?: string;
 }
 
 export interface MedicalCounts {
   bandage: number;
   medkit: number;
+  spray: number;
+  painkiller: number;
+  stim: number;
 }
 
-export type MedicalKind = 'bandage' | 'medkit';
+export type MedicalKind = 'bandage' | 'medkit' | 'spray' | 'painkiller' | 'stim';
 
 /** `useMedical` / `useStackInGrid` accepts the canonical short kind or the item id. */
-export type MedicalUseKind = MedicalKind | 'med_bandage';
+export type MedicalUseKind =
+  MedicalKind | 'med_bandage' | 'med_spray' | 'med_painkiller' | 'med_stim' | 'med_kit';
+
+/** v1.1 door-lock channel state (`channel.kind === 'unlock'` while non-null). */
+export interface LockChannelState {
+  targetKind: 'door' | 'container';
+  targetId: string;
+  label: string;
+  durationMs: number;
+  elapsedMs: number;
+  channelMs: number;
+  noiseRadius: number;
+}

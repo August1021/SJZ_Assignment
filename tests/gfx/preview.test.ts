@@ -69,7 +69,7 @@ describe('offline PNG previews', () => {
   it('builds the contact sheet and mock scene at documented sizes', () => {
     const sheet = buildContactSheet();
     expect(sheet.width).toBe(1402);
-    expect(sheet.height).toBe(1791);
+    expect(sheet.height).toBe(1971);
     expect(sheet.countVisiblePixels()).toBe(sheet.width * sheet.height);
 
     const mock1x = buildMockScene();

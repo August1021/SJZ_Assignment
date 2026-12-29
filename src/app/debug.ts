@@ -15,6 +15,8 @@ export interface DebugContainer {
   y: number;
   opened: boolean;
   completed: boolean;
+  unlocked: boolean;
+  lockKind: 'keycard' | 'lockpick' | null;
 }
 
 export interface DebugState {
@@ -26,12 +28,28 @@ export interface DebugState {
   inventoryOpen: boolean;
   pauseOpen: boolean;
   helpOpen: boolean;
+  gunsmithOpen: boolean;
+  collectionOpen: boolean;
+  selectedMapId: string;
+}
+
+export interface DebugDoor {
+  id: string;
+  cx: number;
+  cy: number;
+  label: string;
+  opened: boolean;
+  lockKind: 'keycard' | 'lockpick';
+  requiredItemId: string;
 }
 
 export interface SjzDebugApi {
   getState(): DebugState;
   /** Start a raid from base/result; returns false when not ready or already in a raid. */
-  startRaid(seed?: string | number): boolean;
+  startRaid(seed?: string | number, mapId?: string): boolean;
+  selectMap(mapId: string): boolean;
+  getMaps(): Array<{ id: string; name: string; difficulty: number }>;
+  getDoors(): DebugDoor[];
   /** Abandon an active raid as a death (settled), then return to base. */
   returnToBase(): void;
   /** Debug-only player teleport (world pixels). */
@@ -46,4 +64,8 @@ export interface SjzDebugApi {
   /** Test-only save edits for shop / stash scenarios. */
   grantMoney(amount: number): number;
   giveItem(itemId: string, count: number): boolean;
+  /** Test-only: place an item directly into the active raid backpack. */
+  giveBackpackItem(itemId: string, count: number): boolean;
+  /** Test-only: freeze/unfreeze enemy AI for deterministic interaction checks. */
+  setAiEnabled(enabled: boolean): boolean;
 }

@@ -7,17 +7,35 @@ import { ECONOMY } from '../data/balance';
 import { getItemDef, isItemId, ITEM_DEFS } from '../data/items';
 import type { ItemId } from '../data/items';
 import { isWeaponId, WEAPON_SPECS } from '../data/weapons';
+import { isSellBlockedByMods } from './attachments';
 import { addItemToGrid, cloneGrid, gridValue } from './inventory';
-import type { SaveData } from './types';
+import type { AttachmentSlot, SaveData } from './types';
 import type { UidMaker } from './inventory';
 
-/** Default merchant stock (GDD §5: pistol, light armor, ammo, bandages). */
+/**
+ * Default merchant stock. First 5 are the v1.0 listings (unchanged); the next
+ * 14 are v1.1 additions (content-economy.md §7).
+ */
 export const SHOP_STOCK: readonly ItemId[] = [
   'weapon_pistol',
   'armor_light',
   'ammo_pistol',
   'ammo_rifle',
   'med_bandage',
+  'ammo_556',
+  'ammo_shell',
+  'ammo_heavy',
+  'weapon_revolver',
+  'weapon_shotgun',
+  'weapon_carbine',
+  'armor_scout',
+  'armor_medium',
+  'med_spray',
+  'att_red_dot',
+  'att_ext_mag',
+  'att_foregrip',
+  'att_light_stock',
+  'lockpick',
 ];
 
 /** Ammunition item id consumed by the starter-kit sidearm (resolved from data). */
@@ -31,6 +49,10 @@ export const STARTER_BANDAGE_ITEM_ID = 'med_bandage';
 
 /** Deep copy of a SaveData payload (plain JSON fields). */
 export function cloneSaveData(save: SaveData): SaveData {
+  const weaponMods: Record<string, Partial<Record<AttachmentSlot, string>>> = {};
+  for (const [weaponUid, slots] of Object.entries(save.weaponMods)) {
+    weaponMods[weaponUid] = { ...slots };
+  }
   return {
     version: 1,
     money: save.money,
@@ -42,9 +64,12 @@ export function cloneSaveData(save: SaveData): SaveData {
       ammo: { ...save.loadout.ammo },
       medical: { ...save.loadout.medical },
       throwable: { ...save.loadout.throwable },
+      tools: { ...save.loadout.tools },
     },
     stats: { ...save.stats },
     settings: { ...save.settings },
+    weaponMods,
+    collection: { ...save.collection },
   };
 }
 
@@ -136,6 +161,9 @@ export function sellItem(save: SaveData, uidOrItemId: string, count?: number): S
   if (index < 0) return null;
   const target = save.stash.items[index];
   if (target === undefined) return null;
+
+  // Never sell a weapon with mounted attachments or an attachment in use.
+  if (isSellBlockedByMods(save, target.uid)) return null;
 
   const units = count ?? target.count;
   if (!Number.isInteger(units) || units <= 0 || units > target.count) return null;

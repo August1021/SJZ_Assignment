@@ -111,6 +111,7 @@ export class RaidScene extends Phaser.Scene {
   private extractViews: ExtractView[] = [];
   private enemyViews: Map<string, EnemyView> = new Map();
   private containerViews: Map<string, ContainerView> = new Map();
+  private doorViews: Map<string, Phaser.GameObjects.Image> = new Map();
   private throwableViews: Map<number, Phaser.GameObjects.Image> = new Map();
   private bulletPool: Phaser.GameObjects.Image[] = [];
   private missingObjects: Phaser.GameObjects.Text[] = [];
@@ -185,6 +186,7 @@ export class RaidScene extends Phaser.Scene {
     }
 
     // Initial visual state (before any simulation time has elapsed).
+    this.syncDoors();
     this.syncPlayer();
     this.syncEnemies();
     this.syncBullets();
@@ -281,6 +283,7 @@ export class RaidScene extends Phaser.Scene {
     this.syncPlayer();
     this.syncEnemies();
     this.syncContainers();
+    this.syncDoors();
     this.syncBullets();
     this.syncThrowables();
     this.drawExtractAuras(time);
@@ -420,6 +423,35 @@ export class RaidScene extends Phaser.Scene {
       if (seen.has(id)) continue;
       view.sprite.destroy();
       this.containerViews.delete(id);
+    }
+  }
+
+  /** Draw dynamic 1x1 doors; never bake them into the static map texture. */
+  private syncDoors(): void {
+    const sim = this.sim;
+    if (sim === null) return;
+    const seen = new Set<string>();
+    const doors = sim.doors ?? [];
+    for (const door of doors) {
+      seen.add(door.id);
+      const key = door.opened ? 'door_open' : 'door_closed';
+      const textureKey = this.textures.exists(key) ? key : 'crate_wood';
+      let sprite = this.doorViews.get(door.id);
+      if (sprite === undefined) {
+        const x = (door.cx + 0.5) * sim.map.tileSize;
+        const y = (door.cy + 0.5) * sim.map.tileSize;
+        sprite = this.add
+          .image(x, y, textureKey)
+          .setOrigin(0.5, 0.5)
+          .setDepth(DEPTH.container + 1);
+        this.doorViews.set(door.id, sprite);
+      }
+      if (sprite.texture.key !== textureKey) sprite.setTexture(textureKey);
+    }
+    for (const [id, sprite] of this.doorViews) {
+      if (seen.has(id)) continue;
+      sprite.destroy();
+      this.doorViews.delete(id);
     }
   }
 
@@ -775,6 +807,8 @@ export class RaidScene extends Phaser.Scene {
     this.enemyViews.clear();
     for (const view of this.containerViews.values()) view.sprite.destroy();
     this.containerViews.clear();
+    for (const sprite of this.doorViews.values()) sprite.destroy();
+    this.doorViews.clear();
     for (const sprite of this.throwableViews.values()) sprite.destroy();
     this.throwableViews.clear();
     for (const sprite of this.bulletPool) sprite.destroy();

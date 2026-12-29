@@ -24,5 +24,7 @@ export interface ResultView {
   moneyBefore: number;
   moneyAfter: number;
   seed: string | number;
+  mapName?: string;
+  newCollection?: string[];
   ready: ReadyInfo;
 }

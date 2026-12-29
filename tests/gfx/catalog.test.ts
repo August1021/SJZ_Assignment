@@ -33,10 +33,10 @@ describe('block texture catalog — keys & metadata', () => {
     expect(new Set(defKeys).size).toBe(defKeys.length);
     expect(new Set(aliasKeys).size).toBe(aliasKeys.length);
     expect(new Set(allSpecKeys).size).toBe(allSpecKeys.length);
-    expect(new Set(defKeys).size).toBe(90);
+    expect(new Set(defKeys).size).toBe(110);
     expect(aliasKeys).toHaveLength(5);
-    expect(BLOCK_TEXTURE_SPECS).toHaveLength(95);
-    expect(BLOCK_TEXTURE_KEYS).toHaveLength(95);
+    expect(BLOCK_TEXTURE_SPECS).toHaveLength(115);
+    expect(BLOCK_TEXTURE_KEYS).toHaveLength(115);
 
     // Aliases must never shadow a concrete texture key.
     for (const alias of aliasKeys) {
@@ -230,7 +230,7 @@ describe('aliases & pure rendering', () => {
     expect(Array.from(fresh.data)).toEqual(Array.from(b.data));
 
     const all = renderAllBlockTextures();
-    expect(all.size).toBe(90);
+    expect(all.size).toBe(110);
     for (const key of Array.from(CONCRETE_KEY_SET) as CoreBlockTextureKey[]) {
       expect(all.get(key)?.width).toBe(getBlockTextureSpec(key).width);
     }

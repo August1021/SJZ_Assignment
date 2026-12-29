@@ -10,6 +10,13 @@
 import Phaser from 'phaser';
 
 import { SoundFX } from '../audio';
+import {
+  attachMod,
+  detachMod,
+  isSellBlockedByMods,
+  resolveWeaponSpec,
+  resolveWeaponSpecForSave,
+} from '../core/attachments';
 import { addItemToGrid, canPlace, moveItem, removeItem, rotateItemAt } from '../core/inventory';
 import {
   buyItem,
@@ -27,6 +34,7 @@ import type { ItemStack, RaidEndReason, SaveData } from '../core/types';
 import { TILE } from '../data/balance';
 import { getItemDef, isItemId } from '../data/items';
 import { isWeaponId, WEAPON_SPECS } from '../data/weapons';
+import { DEFAULT_MAP_ID, MAP_CATALOG } from '../data/raidMaps';
 import { BaseScene } from '../scenes/BaseScene';
 import { BootScene } from '../scenes/BootScene';
 import { RaidScene } from '../scenes/RaidScene';
@@ -38,6 +46,8 @@ import { blurActiveElement, el, formatMoney } from '../ui/dom';
 import { Hud } from '../ui/Hud';
 import { IconStore } from '../ui/icons';
 import { InventoryModal } from '../ui/InventoryModal';
+import { GunsmithModal } from '../ui/GunsmithModal';
+import { CollectionModal } from '../ui/CollectionModal';
 import { PauseOverlay } from '../ui/Overlays';
 import { ResultScreen } from '../ui/ResultScreen';
 import { Toasts } from '../ui/Toasts';
@@ -47,7 +57,7 @@ import type { EquipSlot, ReadyInfo, ResultView, Screen, ToastKind } from './type
 const APP_TITLE = 'SJZ · 封锁区行动';
 const STAGE_WIDTH = 960;
 const STAGE_HEIGHT = 640;
-const GAME_VERSION = '1.0.0';
+const GAME_VERSION = '1.1.0';
 
 export class App {
   private readonly sound: SoundFX;
@@ -56,6 +66,8 @@ export class App {
   private readonly base: BaseScreen;
   private readonly hud: Hud;
   private readonly inventory: InventoryModal;
+  private readonly gunsmith: GunsmithModal;
+  private readonly collection: CollectionModal;
   private readonly results: ResultScreen;
   private readonly overlay: PauseOverlay;
   private readonly uiRoot: HTMLElement;
@@ -70,6 +82,9 @@ export class App {
   private inventoryOpen = false;
   private pauseOpen = false;
   private helpOpen = false;
+  private gunsmithOpen = false;
+  private collectionOpen = false;
+  private raidMapId: string = DEFAULT_MAP_ID;
   private uidSeq = 0;
   private storageWarned = false;
   private bootTimer = 0;
@@ -105,11 +120,25 @@ export class App {
         this.closeInventory();
       },
     });
+    this.gunsmith = new GunsmithModal(this.uiRoot, {
+      getSave: () => this.save,
+      iconUrl: (key) => this.icons.get(key),
+      resolveBaseSpec: (itemId) => resolveWeaponSpec(itemId),
+      resolveSpec: (itemId, weaponUid) => resolveWeaponSpecForSave(this.save, itemId, weaponUid),
+      install: (weaponUid, attachmentUid) => this.installAttachment(weaponUid, attachmentUid),
+      detach: (weaponUid, slot) => this.detachAttachment(weaponUid, slot),
+      close: () => this.closeGunsmith(),
+    });
+    this.collection = new CollectionModal(this.uiRoot, {
+      getSave: () => this.save,
+      iconUrl: (key) => this.icons.get(key),
+      close: () => this.closeCollection(),
+    });
     this.results = new ResultScreen(
       this.uiRoot,
       {
         again: () => {
-          this.startRaid();
+          this.startRaid(undefined, this.raidMapId);
         },
         base: () => {
           this.enterBase('nav');
@@ -219,7 +248,12 @@ export class App {
     this.inventoryOpen = false;
     this.pauseOpen = false;
     this.helpOpen = false;
+    this.gunsmithOpen = false;
+    this.collectionOpen = false;
     this.inventory.hide();
+    this.gunsmith.hide();
+    this.collection.hide();
+    this.base.root.removeAttribute('inert');
     this.overlay.close();
     this.hud.hide();
     this.results.hide();
@@ -235,7 +269,7 @@ export class App {
     this.sound.play('ui');
   }
 
-  private enterRaid(seed?: string | number): boolean {
+  private enterRaid(seed?: string | number, mapId?: string): boolean {
     if (this.screen === 'loading') return false;
     if (this.screen === 'raid' && this.sim !== null && this.sim.status === 'running') {
       return false;
@@ -246,9 +280,10 @@ export class App {
       return false;
     }
     const actualSeed = seed ?? this.makeSeed();
+    const chosenMapId = this.resolveMapId(mapId ?? this.getSelectedMapId());
     let sim: RaidSimulation;
     try {
-      sim = new RaidSimulation({ seed: actualSeed, save: this.save });
+      sim = new RaidSimulation({ seed: actualSeed, save: this.save, mapId: chosenMapId });
     } catch (error) {
       const detail = error instanceof Error ? error.message : '未知错误';
       this.toast(`无法开始行动：${detail}`, 'bad');
@@ -258,7 +293,12 @@ export class App {
     this.inventoryOpen = false;
     this.pauseOpen = false;
     this.helpOpen = false;
+    this.gunsmithOpen = false;
+    this.collectionOpen = false;
     this.inventory.hide();
+    this.gunsmith.hide();
+    this.collection.hide();
+    this.base.root.removeAttribute('inert');
     this.overlay.close();
     this.base.hide();
     this.results.hide();
@@ -267,6 +307,7 @@ export class App {
     this.sim = sim;
     this.resultView = null;
     this.raidSeed = actualSeed;
+    this.raidMapId = chosenMapId;
     this.screen = 'raid';
     this.hud.show();
     this.hud.update(sim.getSnapshot(), { tutorialVisible: !this.save.settings.tutorialSeen });
@@ -283,6 +324,7 @@ export class App {
     if (sim === null || this.screen !== 'raid' || sim.status !== 'ended') return;
     const reason: RaidEndReason = sim.endReason ?? 'timeout';
     const moneyBefore = this.save.money;
+    const previousCollection = new Set(Object.keys(this.save.collection ?? {}));
     let next: SaveData;
     try {
       next = sim.settle(this.save);
@@ -307,6 +349,16 @@ export class App {
     this.base.hide();
     this.toasts.clear();
 
+    const newCollectionIds = Object.keys(next.collection ?? {}).filter(
+      (id) => !previousCollection.has(id) && next.collection?.[id],
+    );
+    const newCollectionNames = newCollectionIds.map((id) => {
+      try {
+        return getItemDef(id).name;
+      } catch {
+        return id;
+      }
+    });
     this.resultView = {
       reason,
       summary,
@@ -314,6 +366,8 @@ export class App {
       moneyBefore,
       moneyAfter: next.money,
       seed: this.raidSeed ?? sim.seed,
+      mapName: sim.getSnapshot().mapName || undefined,
+      newCollection: newCollectionNames.length > 0 ? newCollectionNames : undefined,
       ready: this.computeReady(next),
     };
     this.screen = 'result';
@@ -471,6 +525,12 @@ export class App {
       return;
     }
     if (this.screen === 'base') {
+      if (event.key === 'Escape' && (this.gunsmithOpen || this.collectionOpen)) {
+        event.preventDefault();
+        if (this.gunsmithOpen) this.closeGunsmith();
+        else this.closeCollection();
+        return;
+      }
       if (event.key === 'Escape' && this.helpOpen) {
         event.preventDefault();
         this.closeHelp();
@@ -551,6 +611,13 @@ export class App {
           this.sound.play('hit');
           this.toast('击倒敌人 · 击杀 +1', 'good');
           break;
+        case 'unlock_start':
+          this.sound.play('ui');
+          break;
+        case 'unlock_done':
+          this.sound.play('loot_open');
+          if (ev.text !== undefined && ev.text !== '') this.toast(ev.text, 'good');
+          break;
         case 'reload':
           this.sound.play('reload');
           break;
@@ -630,6 +697,7 @@ export class App {
         ready: this.computeReady(this.save),
         canClaimStarter: canClaimStarterKit(this.save),
         muted: this.save.settings.muted,
+        selectedMapId: this.getSelectedMapId(),
       }),
       iconUrl: (iconKey) => this.icons.get(iconKey),
       equip: (uid) => this.equip(uid),
@@ -642,6 +710,9 @@ export class App {
       startRaid: () => {
         this.startRaid();
       },
+      selectMap: (mapId) => this.selectMap(mapId),
+      openGunsmith: (weaponUid) => this.openGunsmith(weaponUid),
+      openCollection: () => this.openCollection(),
       toggleMute: () => this.toggleMute(),
       openHelp: () => this.openHelp(),
       moveStashItem: (uid, x, y) => this.moveStashItem(uid, x, y),
@@ -650,8 +721,106 @@ export class App {
     };
   }
 
-  private startRaid(seed?: string | number): boolean {
-    return this.enterRaid(seed);
+  private getSelectedMapId(): string {
+    return this.resolveMapId(this.save.settings.selectedMapId);
+  }
+
+  private resolveMapId(candidate?: string): string {
+    if (candidate !== undefined && MAP_CATALOG.some((m) => m.id === candidate)) return candidate;
+    if (MAP_CATALOG.some((m) => m.id === DEFAULT_MAP_ID)) return DEFAULT_MAP_ID;
+    return MAP_CATALOG[0]?.id ?? DEFAULT_MAP_ID;
+  }
+
+  private selectMap(mapId: string): void {
+    if (!MAP_CATALOG.some((m) => m.id === mapId)) return;
+    const next = cloneSaveData(this.save);
+    next.settings = { ...next.settings, selectedMapId: mapId };
+    this.commitSave(next);
+    this.sound.play('ui');
+  }
+
+  private openGunsmith(initialWeaponUid?: string | null): boolean {
+    if (this.screen !== 'base') return false;
+    if (this.collectionOpen) this.closeCollection();
+    this.gunsmithOpen = true;
+    this.base.root.setAttribute('inert', '');
+    this.gunsmith.show(initialWeaponUid ?? undefined);
+    this.syncAttributes();
+    return true;
+  }
+
+  private closeGunsmith(): void {
+    if (!this.gunsmithOpen) return;
+    this.gunsmithOpen = false;
+    this.gunsmith.hide();
+    if (!this.collectionOpen) this.base.root.removeAttribute('inert');
+    this.base.show();
+    this.syncAttributes();
+    blurActiveElement();
+  }
+
+  private openCollection(): boolean {
+    if (this.screen !== 'base') return false;
+    if (this.gunsmithOpen) this.closeGunsmith();
+    this.collectionOpen = true;
+    this.base.root.setAttribute('inert', '');
+    this.collection.show();
+    this.syncAttributes();
+    return true;
+  }
+
+  private closeCollection(): void {
+    if (!this.collectionOpen) return;
+    this.collectionOpen = false;
+    this.collection.hide();
+    if (!this.gunsmithOpen) this.base.root.removeAttribute('inert');
+    this.base.show();
+    this.syncAttributes();
+    blurActiveElement();
+  }
+
+  private installAttachment(weaponUid: string, attachmentUid: string): void {
+    const stack = this.save.stash.items.find((s) => s.uid === attachmentUid);
+    const slot = stack === undefined ? undefined : getItemDef(stack.itemId).attachment?.slot;
+    let working = this.save;
+    // Replace in one transaction: detach old occupant first, then attach new.
+    if (slot !== undefined && working.weaponMods?.[weaponUid]?.[slot] !== undefined) {
+      const detached = detachMod(working, weaponUid, slot);
+      if (detached.ok) working = detached.save;
+    }
+    const result = attachMod(working, weaponUid, attachmentUid);
+    if (!result.ok) {
+      const reason: Record<string, string> = {
+        missing: '武器或配件不在仓库中',
+        not_weapon: '目标不是武器',
+        not_attachment: '目标不是配件',
+        incompatible: '该配件不适用于此武器',
+        slot_occupied: '该槽位已有配件，请先卸下',
+        already_attached: '该配件已安装在其他武器上',
+      };
+      this.toast(`无法安装：${reason[result.error] ?? result.error}`, 'warn');
+      return;
+    }
+    this.commitSave(result.save);
+    if (this.gunsmithOpen) this.gunsmith.render();
+    this.sound.play('pickup');
+    this.toast('配件已安装', 'good');
+  }
+
+  private detachAttachment(weaponUid: string, slot: string): void {
+    const result = detachMod(this.save, weaponUid, slot);
+    if (!result.ok) {
+      this.toast('该槽位没有可卸下的配件', 'warn');
+      return;
+    }
+    this.commitSave(result.save);
+    if (this.gunsmithOpen) this.gunsmith.render();
+    this.sound.play('ui');
+    this.toast('已卸下配件（已放回仓库）', 'info');
+  }
+
+  private startRaid(seed?: string | number, mapId?: string): boolean {
+    return this.enterRaid(seed, mapId);
   }
 
   private toast(text: string, kind: ToastKind = 'info', ttlMs = 2400): void {
@@ -797,6 +966,12 @@ export class App {
         ...next.loadout.throwable,
         [stack.itemId]: (next.loadout.throwable[stack.itemId] ?? 0) + count,
       };
+    } else if (def.category === 'tool' && stack.itemId === 'lockpick') {
+      const tools = next.loadout.tools ?? {};
+      next.loadout.tools = {
+        ...tools,
+        [stack.itemId]: (tools[stack.itemId] ?? 0) + count,
+      };
     } else {
       this.toast('该物品不能作为补给携带', 'warn');
       return;
@@ -812,6 +987,10 @@ export class App {
     if (stack === undefined) return;
     if (this.isEquippedUid(uid)) {
       this.toast('已装备的物品需先卸下才能出售', 'warn');
+      return;
+    }
+    if (isSellBlockedByMods(this.save, uid)) {
+      this.toast('装有配件或已安装在其他武器上：请先在枪匠中卸下再出售', 'warn');
       return;
     }
     let def;
@@ -954,6 +1133,7 @@ export class App {
     const ammo: Record<string, number> = { ...lo.ammo };
     const medical: Record<string, number> = { ...lo.medical };
     const throwable: Record<string, number> = { ...lo.throwable };
+    const tools: Record<string, number> = { ...lo.tools };
     for (const stack of next.stash.items.slice()) {
       let def;
       try {
@@ -970,11 +1150,15 @@ export class App {
       } else if (def.category === 'throwable') {
         throwable[stack.itemId] = (throwable[stack.itemId] ?? 0) + stack.count;
         removeItem(next.stash, stack.uid);
+      } else if (def.category === 'tool' && stack.itemId === 'lockpick') {
+        tools[stack.itemId] = (tools[stack.itemId] ?? 0) + stack.count;
+        removeItem(next.stash, stack.uid);
       }
     }
     lo.ammo = ammo;
     lo.medical = medical;
     lo.throwable = throwable;
+    lo.tools = tools;
     return next;
   }
 
@@ -1035,8 +1219,29 @@ export class App {
         inventoryOpen: this.inventoryOpen,
         pauseOpen: this.pauseOpen,
         helpOpen: this.helpOpen,
+        gunsmithOpen: this.gunsmithOpen,
+        collectionOpen: this.collectionOpen,
+        selectedMapId: this.getSelectedMapId(),
       }),
-      startRaid: (seed) => this.startRaid(seed),
+      startRaid: (seed, mapId) => this.startRaid(seed, mapId),
+      selectMap: (mapId) => {
+        if (!MAP_CATALOG.some((m) => m.id === mapId)) return false;
+        this.selectMap(mapId);
+        return true;
+      },
+      getMaps: () => MAP_CATALOG.map((m) => ({ id: m.id, name: m.name, difficulty: m.difficulty })),
+      getDoors: () =>
+        this.sim === null
+          ? []
+          : this.sim.doors.map((d) => ({
+              id: d.id,
+              cx: d.cx,
+              cy: d.cy,
+              label: d.label,
+              opened: d.opened,
+              lockKind: d.lock.kind,
+              requiredItemId: d.lock.itemId,
+            })),
       returnToBase: () => this.debugReturnToBase(),
       teleport: (x, y) => this.debugTeleport(x, y),
       getActiveExtracts: () =>
@@ -1056,6 +1261,8 @@ export class App {
               y: container.y,
               opened: container.opened,
               completed: container.completed,
+              unlocked: container.unlocked,
+              lockKind: container.lock?.kind ?? null,
             })),
       startExtract: () => this.debugStartExtract(),
       openInventory: () => this.openInventory(),
@@ -1063,6 +1270,12 @@ export class App {
       togglePause: () => (this.pauseOpen ? this.closePause() : this.openPause()),
       grantMoney: (amount) => this.debugGrantMoney(amount),
       giveItem: (itemId, count) => this.debugGiveItem(itemId, count),
+      giveBackpackItem: (itemId, count) => this.debugGiveBackpackItem(itemId, count),
+      setAiEnabled: (enabled) => {
+        if (this.sim === null) return false;
+        this.sim.aiEnabled = enabled;
+        return true;
+      },
     };
   }
 
@@ -1107,6 +1320,15 @@ export class App {
     next.money += Math.floor(amount);
     this.commitSave(next);
     return next.money;
+  }
+
+  private debugGiveBackpackItem(itemId: string, count: number): boolean {
+    if (this.sim === null || !isItemId(itemId) || !Number.isInteger(count) || count <= 0)
+      return false;
+    const leftover = addItemToGrid(this.sim.backpack, itemId, count, () =>
+      this.makeUid('dbg-pack'),
+    );
+    return leftover === 0;
   }
 
   private debugGiveItem(itemId: string, count: number): boolean {

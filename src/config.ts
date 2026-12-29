@@ -23,7 +23,7 @@ export const GAME_HEIGHT = BOARD_HEIGHT;
 /** M0 窗口标题（开发期只使用项目代号 SJZ）。 */
 export const GAME_TITLE = 'SJZ · M0 方块启动场景';
 /** package.json 同步的版本号，仅用于页面页脚展示。 */
-export const GAME_VERSION = '1.0.0';
+export const GAME_VERSION = '1.1.0';
 
 /** 美术/UI 共用基准色板（数值形式，供 Phaser Graphics 使用）。 */
 export const PALETTE = {

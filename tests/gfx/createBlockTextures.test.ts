@@ -120,21 +120,22 @@ describe('createBlockTextures — Phaser adapter tested with fake manager (no Ph
     expect(matches).toBe(true);
   });
 
-  it('creates all 95 catalog textures once with NEAREST filter and exact pixel data', () => {
+  it('creates every catalog texture once with NEAREST filter and exact pixel data', () => {
+    const total = BLOCK_TEXTURE_SPECS.length;
     const manager = new FakeTextureManager();
     const scene = makeScene(manager);
 
     expect(hasAllBlockTextures(scene)).toBe(false);
-    expect(missingBlockTextures(scene)).toHaveLength(95);
+    expect(missingBlockTextures(scene)).toHaveLength(total);
 
     const first = createBlockTextures(scene);
-    expect(first.total).toBe(95);
-    expect(first.created).toHaveLength(95);
+    expect(first.total).toBe(total);
+    expect(first.created).toHaveLength(total);
     expect(first.skipped).toHaveLength(0);
     expect(first.filterMode).toBe(BLOCK_TEXTURE_NEAREST_FILTER);
     expect(BLOCK_TEXTURE_NEAREST_FILTER).toBe(1); // Phaser.Textures.FilterMode.NEAREST
 
-    expect(manager.createCanvasCalls).toHaveLength(95);
+    expect(manager.createCanvasCalls).toHaveLength(total);
     expect(hasAllBlockTextures(scene)).toBe(true);
     expect(missingBlockTextures(scene)).toEqual([]);
 
@@ -158,18 +159,19 @@ describe('createBlockTextures — Phaser adapter tested with fake manager (no Ph
   });
 
   it('is idempotent: a second call skips everything and never recreates canvases', () => {
+    const total = BLOCK_TEXTURE_SPECS.length;
     const manager = new FakeTextureManager();
     const scene = makeScene(manager);
 
     const first = createBlockTextures(scene);
-    expect(first.created).toHaveLength(95);
+    expect(first.created).toHaveLength(total);
     manager.createCanvasCalls = [];
     const sentinel = manager.canvases.get('crate_wood');
 
     const second = createBlockTextures(scene);
     expect(second.created).toEqual([]);
-    expect(second.skipped).toHaveLength(95);
-    expect(second.total).toBe(95);
+    expect(second.skipped).toHaveLength(total);
+    expect(second.total).toBe(total);
     expect(manager.createCanvasCalls).toHaveLength(0);
     expect(manager.canvases.get('crate_wood')).toBe(sentinel);
   });
@@ -180,7 +182,8 @@ describe('createBlockTextures — Phaser adapter tested with fake manager (no Ph
     const scene = makeScene(manager);
 
     const result = createBlockTextures(scene);
-    expect(result.created).toHaveLength(94);
+    const total = BLOCK_TEXTURE_SPECS.length;
+    expect(result.created).toHaveLength(total - 1);
     expect(result.skipped).toEqual(['crate_wood']);
     expect(manager.canvases.get('crate_wood')).toBe(preexisting);
     expect(preexisting.putDataCalls).toBe(0); // untouched — preloaded art wins
@@ -188,6 +191,7 @@ describe('createBlockTextures — Phaser adapter tested with fake manager (no Ph
 
   it('supports custom filterMode and handles null createCanvas races safely', () => {
     const customManager = new FakeTextureManager();
+    const total = BLOCK_TEXTURE_SPECS.length;
     const custom = createBlockTextures(makeScene(customManager), { filterMode: 0 });
     expect(custom.filterMode).toBe(0);
     expect(customManager.canvases.get('tile_stone')?.filters).toEqual([0]);
@@ -197,7 +201,7 @@ describe('createBlockTextures — Phaser adapter tested with fake manager (no Ph
     raceManager.simulateConcurrentInsertOnNull.add('wall_stone');
     const raceResult = createBlockTextures(makeScene(raceManager));
     expect(raceResult.skipped).toEqual(['wall_stone']);
-    expect(raceResult.created).toHaveLength(94);
+    expect(raceResult.created).toHaveLength(total - 1);
     expect(hasAllBlockTextures(makeScene(raceManager))).toBe(true);
 
     // Race 2: createCanvas returns null and key still missing -> descriptive error.

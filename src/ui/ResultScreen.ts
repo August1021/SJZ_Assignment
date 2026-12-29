@@ -269,6 +269,13 @@ export class ResultScreen {
                   text: `已损失出击装备 ${removedCount} 件（已从仓库移除）`,
                 })
               : null,
+            view.newCollection !== undefined && view.newCollection.length > 0
+              ? el('span', {
+                  class: 'result-autosold',
+                  testid: 'result-new-collection',
+                  text: `新收藏：${view.newCollection.join('、')}（已录入图鉴）`,
+                })
+              : null,
           ),
         ),
         el(
@@ -304,7 +311,7 @@ export class ResultScreen {
           'p',
           { class: 'result-hint', testid: 'result-hint' },
           view.ready.ready
-            ? `行动种子 ${String(view.seed)} · 再次行动将按当前整备生成新一局`
+            ? `${view.mapName ? `${view.mapName} · ` : ''}行动种子 ${String(view.seed)} · 再次行动将按当前整备生成新一局`
             : `${view.ready.message} — 回基地整备或领取基础装备后再出击`,
         ),
       ),
