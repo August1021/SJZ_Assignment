@@ -1,0 +1,138 @@
+
+> sjz-assignment@0.1.0 verify:full
+> npm run verify && npm run e2e && npm run smoke
+
+
+> sjz-assignment@0.1.0 verify
+> npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:offline
+
+
+> sjz-assignment@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json
+
+
+> sjz-assignment@0.1.0 lint
+> node tools/lint.mjs
+
+Found 0 warnings and 0 errors.
+Finished in 7ms on 94 files with 96 rules using 8 threads.
+
+> sjz-assignment@0.1.0 format:check
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> sjz-assignment@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /Users/august/Desktop/WorkSpace/SJZ_Assignment
+
+ ✓ tests/sim/smoke.test.ts (7 tests) 48ms
+ ✓ tests/core/rng.test.ts (19 tests) 228ms
+ ✓ tests/gfx/createBlockTextures.test.ts (6 tests) 202ms
+ ✓ tests/gfx/palette.test.ts (8 tests) 16ms
+ ✓ tests/audio.test.ts (13 tests) 24ms
+ ✓ tests/world-map.test.ts (19 tests) 357ms
+ ✓ tests/core/economy.test.ts (30 tests) 19ms
+ ✓ tests/sim/fullmap.test.ts (1 test) 71ms
+ ✓ tests/core/inventory.test.ts (46 tests) 17ms
+ ✓ tests/gfx/catalog.test.ts (10 tests) 442ms
+ ✓ src/render/worldTexture.test.ts (4 tests) 29ms
+ ✓ tests/sim/gameplay.test.ts (5 tests) 16ms
+ ✓ tests/core/damage.test.ts (6 tests) 5ms
+ ✓ tests/core/save.test.ts (7 tests) 9ms
+ ✓ src/render/fog.test.ts (6 tests) 12ms
+ ✓ tests/core/loot.test.ts (28 tests) 756ms
+   ✓ core/loot: pickWeighted (5)
+     ✓ supports the LootEntry two-argument form and honours relative weights 405ms
+ ✓ tests/m0-config.test.ts (8 tests) 7ms
+ ✓ tests/core/navigation.test.ts (5 tests) 7ms
+ ✓ tests/core/extraction.test.ts (4 tests) 4ms
+ ✓ tests/core/fsm.test.ts (3 tests) 3ms
+ ✓ tests/gfx/preview.test.ts (3 tests) 2534ms
+   ✓ offline PNG previews (3)
+     ✓ builds the contact sheet and mock scene at documented sizes 2128ms
+     ✓ keeps checked-in preview PNGs pixel-identical to fresh generator output 402ms
+
+ Test Files  21 passed (21)
+      Tests  238 passed (238)
+   Start at  01:42:31
+   Duration  2.81s (tests 83%, import 9%, transform 7%, worker 1%)
+
+
+> sjz-assignment@0.1.0 build
+> npm run typecheck && vite build
+
+
+> sjz-assignment@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 64 modules transformed.
+rendering chunks...
+[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-DkHLkTGL.js
+[plugin vite:singlefile] Inlining: style-DBSJ1u1X.css
+computing gzip size...
+dist/game.html  1,634.91 kB │ gzip: 435.96 kB
+
+✓ built in 250ms
+
+> sjz-assignment@0.1.0 check:offline
+> node tools/check-offline.mjs
+
+[offline] dist/game.html: 1634912 bytes
+[offline] inline script tags: 1
+[offline] PASS — no external tag/import references detected.
+
+> sjz-assignment@0.1.0 e2e
+> node tools/run-e2e.mjs
+
+[e2e] target: file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html
+
+Running 3 tests using 1 worker
+
+(node:88866) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chrome-file-offline] › e2e/game-flow.spec.ts:68:3 › SJZ M1 offline single-file game flow › boots base offline, starts a raid, HUD appears, movement and Tab pause work (6.6s)
+  ✓  2 [chrome-file-offline] › e2e/game-flow.spec.ts:136:3 › SJZ M1 offline single-file game flow › loot → take → extract → result → base → reload persistence (12.8s)
+  ✓  3 [chrome-file-offline] › e2e/game-flow.spec.ts:255:3 › SJZ M1 offline single-file game flow › base shop/equip UI works and an abandoned raid counts as death without keeping gear (2.6s)
+
+  3 passed (22.8s)
+
+> sjz-assignment@0.1.0 smoke
+> node tools/smoke-offline.mjs
+
+[smoke] file:// file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html?test=1
+[smoke] dist/game.html: 1634912 bytes sha256=a927ffbb91fce30e76a4c197e9088ad0b1cf4dff1bb6ba026608aac098ad4fb6
+[smoke] browser: channel:'chrome'
+[smoke] base: {"screen":"base","money":0}
+  PASS  boots into base screen
+  PASS  default save is usable (stash has gear)
+[smoke] raid: {"screen":"raid","status":"running","hp":100,"pos":[208,784],"weapon":"铆钉手枪"}
+  PASS  clicking Start enters raid
+  PASS  simulation is running
+  PASS  player starts at full HP
+  PASS  default pistol is equipped
+  PASS  HUD root is visible
+  PASS  Phaser canvas is mounted
+[smoke] moved: {"fromX":208,"toX":318.34586666666706,"tutorial":{"moved":true,"openedContainer":false,"extractedStarted":false}}
+  PASS  D key moves the player
+  PASS  tutorial moved flag sets
+[smoke] inventory: {"open":true,"paused":true}
+  PASS  Tab opens inventory
+  PASS  inventory pauses simulation
+  PASS  backpack grid is rendered
+  PASS  closing inventory resumes simulation
+[smoke] requests (1): ["file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html?test=1"]
+  PASS  zero http(s)/ws requests (0)
+  PASS  zero failed requests (0)
+  PASS  zero console.error (0)
+  PASS  zero uncaught page errors (0)
+  PASS  console output quiet (0)
+
+[smoke] PASS — base → raid → HUD → movement → inventory pause; 0 external requests / errors.

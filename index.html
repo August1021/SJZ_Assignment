@@ -6,39 +6,29 @@
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="SJZ — 2D 俯视角搜刮-战斗-撤离原型，M0 平台底座：程序化方块场景、单文件离线运行。"
+      content="SJZ — 2D 俯视角搜刮-交火-撤离游戏：基地整备、进入封锁区、搜刮物资并在 10 分钟内撤离。单文件离线运行。"
     />
-    <title>SJZ · M0 方块启动场景</title>
+    <title>SJZ · 封锁区行动</title>
     <style>
       :root {
         color-scheme: dark;
-        --abyss: #0b0e13;
-        --ground: #1c222c;
-        --wall: #2e3846;
-        --mid: #4a5568;
-        --muted: #8a96a8;
-        --text: #e8edf4;
-        --cyan: #2fc4ff;
-        --gold: #f2b233;
+        background: #0b0e13;
       }
-
       * {
         box-sizing: border-box;
       }
-
       html,
       body {
-        height: 100%;
-      }
-
-      body {
         margin: 0;
-        overflow-x: hidden;
+        padding: 0;
+        min-height: 100%;
+      }
+      body {
         background:
-          radial-gradient(1100px 520px at 50% -12%, rgba(47, 196, 255, 0.11), transparent 68%),
-          radial-gradient(900px 460px at 92% 108%, rgba(242, 178, 51, 0.07), transparent 70%),
-          var(--abyss);
-        color: var(--text);
+          radial-gradient(1100px 520px at 50% -12%, rgba(47, 196, 255, 0.1), transparent 68%),
+          radial-gradient(900px 460px at 92% 108%, rgba(242, 178, 51, 0.06), transparent 70%),
+          #0b0e13;
+        color: #e8edf4;
         font-family:
           'PingFang SC',
           'Hiragino Sans GB',
@@ -49,30 +39,16 @@
           sans-serif;
         -webkit-font-smoothing: antialiased;
       }
-
-      body::before {
-        content: '';
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        background-image:
-          linear-gradient(rgba(138, 150, 168, 0.045) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(138, 150, 168, 0.045) 1px, transparent 1px);
-        background-size: 32px 32px;
-        mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 20%, transparent 100%);
-      }
-
       #app {
         position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         min-height: 100vh;
-        padding: 14px 20px 10px;
+        padding: 8px 16px;
       }
-
-      .topbar {
+      .page-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -80,189 +56,181 @@
         width: min(100%, 960px);
         min-height: 30px;
       }
-
-      .brand {
+      .page-brand {
         display: flex;
         align-items: baseline;
         gap: 9px;
         white-space: nowrap;
       }
-
-      .brand-mark {
+      .page-mark {
         align-self: center;
-        width: 15px;
-        height: 15px;
-        background: var(--cyan);
+        width: 14px;
+        height: 14px;
+        background: #2fc4ff;
         clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%);
         box-shadow: 0 0 14px rgba(47, 196, 255, 0.55);
       }
-
-      .brand-name {
+      .page-name {
         font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
         font-weight: 800;
         font-size: 20px;
         letter-spacing: 0.18em;
-        color: var(--text);
       }
-
-      .brand-sub {
+      .page-sub {
         font-size: 12px;
-        letter-spacing: 0.08em;
-        color: var(--muted);
+        letter-spacing: 0.12em;
+        color: #8a96a8;
       }
-
-      .topbar-right {
+      .page-meta {
         display: flex;
         align-items: center;
         gap: 8px;
-        font-size: 12px;
-        letter-spacing: 0.04em;
-        color: var(--muted);
+        font-size: 11px;
+        color: #8a96a8;
         white-space: nowrap;
       }
-
-      .chip {
-        padding: 3px 9px;
-        border: 1px solid var(--wall);
-        border-radius: 3px;
+      .page-meta .chip {
+        padding: 2px 8px;
+        border: 1px solid #2e3846;
+        border-radius: 2px;
         background: rgba(28, 34, 44, 0.72);
-        color: var(--text);
+        color: #8a96a8;
       }
-
-      .chip-muted {
-        color: var(--muted);
+      .page-meta .chip:first-child {
+        border-color: rgba(242, 178, 51, 0.4);
+        color: #f2b233;
       }
-
-      .chip-accent {
-        border-color: rgba(242, 178, 51, 0.45);
-        color: var(--gold);
-        background: rgba(242, 178, 51, 0.08);
-      }
-
       .stage {
         position: relative;
-        width: min(100%, 960px, calc((100vh - 148px) * 1.5));
+        width: min(100%, 960px, calc((100vh - 112px) * 1.5));
         aspect-ratio: 3 / 2;
-      }
-
-      #game {
-        width: 100%;
-        height: 100%;
-        background: var(--abyss);
+        background: #0b0e13;
+        overflow: hidden;
         box-shadow:
-          0 0 0 1px var(--wall),
+          0 0 0 1px #2e3846,
           0 0 0 2px #0b0e13,
           0 24px 70px rgba(0, 0, 0, 0.55);
       }
-
+      #game {
+        position: absolute;
+        inset: 0;
+      }
       #game canvas {
         display: block;
         image-rendering: pixelated;
       }
-
+      #ui-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
       #boot-status {
         position: absolute;
         inset: 0;
+        z-index: 20;
         display: grid;
         place-items: center;
         padding: 24px;
-        background: rgba(11, 14, 19, 0.9);
-        color: var(--muted);
-        font-size: 14px;
+        background: #0b0e13;
+        color: #8a96a8;
+        font-size: 13px;
         letter-spacing: 0.06em;
         text-align: center;
         transition: opacity 180ms ease-out;
       }
-
       html[data-sjz-ready='true'] #boot-status {
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
       }
-
       html[data-sjz-error='true'] #boot-status,
       html[data-sjz-timeout='true'] #boot-status {
-        color: var(--gold);
+        color: #f2b233;
       }
-
-      .footer {
+      .page-foot {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: center;
-        gap: 8px;
-        font-size: 12px;
-        letter-spacing: 0.04em;
-        color: var(--muted);
-      }
-
-      .footer kbd {
-        display: inline-block;
-        min-width: 20px;
-        margin-right: 2px;
-        padding: 1px 5px 2px;
-        border: 1px solid var(--wall);
-        border-bottom-width: 2px;
-        border-radius: 3px;
-        background: var(--ground);
-        color: var(--text);
-        font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+        gap: 6px;
+        width: min(100%, 960px);
+        min-height: 20px;
         font-size: 11px;
-        text-align: center;
+        letter-spacing: 0.02em;
+        color: #8a96a8;
       }
-
-      .footer .sep {
-        color: var(--mid);
+      .page-foot .sep {
+        color: #4a5568;
       }
-
+      .page-foot kbd {
+        display: inline-block;
+        margin-right: 2px;
+        padding: 0 4px 1px;
+        border: 1px solid #2e3846;
+        border-bottom-width: 2px;
+        border-radius: 2px;
+        background: #1c222c;
+        color: #e8edf4;
+        font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-size: 10px;
+      }
       noscript {
         display: block;
         padding: 16px;
-        color: var(--gold);
+        color: #f2b233;
         text-align: center;
       }
-
-      @media (max-width: 640px) {
-        .brand-sub,
-        .chip-muted {
+      @media (max-width: 700px) {
+        .page-meta {
           display: none;
-        }
-
-        .stage {
-          width: 100%;
         }
       }
     </style>
   </head>
   <body>
     <div id="app">
-      <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <span class="brand-name">SJZ</span>
-          <span class="brand-sub">原型 · M0 平台底座</span>
+      <header class="page-head">
+        <div class="page-brand">
+          <span class="page-mark" aria-hidden="true"></span>
+          <span class="page-name">SJZ</span>
+          <span class="page-sub">封锁区行动</span>
         </div>
-        <div class="topbar-right">
-          <span class="chip chip-accent">方块启动场景</span>
-          <span class="chip chip-muted">离线单文件 <span id="game-version">v0.1.0</span></span>
+        <div class="page-meta">
+          <span class="chip">搜刮 · 交火 · 撤离</span>
+          <span class="chip">单文件离线</span>
+          <span class="chip">v0.1.0</span>
         </div>
       </header>
 
-      <main class="stage">
-        <div id="game" aria-label="SJZ M0 方块启动场景"></div>
-        <div id="boot-status" role="status">正在启动方块场景…</div>
+      <main class="stage" id="stage" aria-label="SJZ 封锁区行动游戏舞台">
+        <div id="game" aria-label="SJZ 游戏画面"></div>
+        <div id="ui-layer"></div>
+        <div id="boot-status" role="status">正在载入封锁区…</div>
       </main>
 
-      <footer class="footer">
-        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 方向键 移动方块</span>
+      <footer class="page-foot">
+        <span><kbd>WASD</kbd> 移动</span>
         <span class="sep">·</span>
-        <span><kbd>R</kbd> 复位</span>
+        <span>鼠标瞄准 / <kbd>左键</kbd> 射击</span>
         <span class="sep">·</span>
-        <span>程序化方块 · 无外部资源</span>
+        <span><kbd>R</kbd> 换弹</span>
+        <span class="sep">·</span>
+        <span><kbd>Shift</kbd> 冲刺</span>
+        <span class="sep">·</span>
+        <span><kbd>E</kbd> 搜刮 / 撤离</span>
+        <span class="sep">·</span>
+        <span><kbd>Tab</kbd> 背包</span>
+        <span class="sep">·</span>
+        <span><kbd>1</kbd>/<kbd>2</kbd> 切枪</span>
+        <span class="sep">·</span>
+        <span><kbd>3</kbd>/<kbd>4</kbd> 医疗 / 手雷</span>
+        <span class="sep">·</span>
+        <span><kbd>Esc</kbd> 暂停</span>
       </footer>
     </div>
 
-    <noscript>需要启用 JavaScript 与 WebGL 才能运行 SJZ 方块场景。</noscript>
+    <noscript>需要启用 JavaScript 与 WebGL 才能运行 SJZ 封锁区行动。</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
