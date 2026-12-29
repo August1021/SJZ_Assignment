@@ -193,6 +193,17 @@
   border-color: var(--gold);
 }
 
+.btn.danger {
+  border-color: rgba(226, 69, 60, 0.65);
+  color: #ffb4ae;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: rgba(226, 69, 60, 0.16);
+  border-color: var(--danger);
+  color: #ffe0dc;
+}
+
 .btn.ghost {
   background: rgba(11, 14, 19, 0.55);
   border-color: var(--wall);

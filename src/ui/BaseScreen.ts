@@ -539,7 +539,7 @@ export class BaseScreen {
       canClaimStarter
         ? el('p', {
             class: 'claim-hint',
-            text: '仓库里没有可用装备：可免费领取基础装备（手枪 + 12 发 + 2 绷带）。',
+            text: '仓库里没有可用装备：可免费领取基础装备（手枪 + 24 发 + 2 绷带）。',
           })
         : null,
       el(

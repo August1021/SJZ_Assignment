@@ -64,3 +64,28 @@
 - 相关提交：`2dffb6e feat(m0): 建立离线单文件工程与方块美术基线`（分支 `feat/m0-foundation`，PR #2）。
 
 ---
+
+---
+
+### 2026-12-30 ｜ M1：基地—局内—搜刮—撤离可玩闭环
+
+- 使用工具/模型：DeepSeek Harness 子智能体集群（core-inventory、core-rules、world、audio、simulation；scene2/frontend2 在 503 中断前落盘主体，Lead 接手联调；reviewer1 独立审查）。并发口径：总并发 8（含 Lead）。
+- 需求（用户原话）："我现在并发上限是8，所以只开了8，开始开发吧"；按已确认执行计划、GDD 与文档，用子智能体集群开发，所有操作可追踪并提交 GitHub。
+- AI 产出：
+  - 纯逻辑：`src/core/{rng,inventory,loot,economy,damage,extraction,save,navigation,ai/fsm}.ts`，148 core tests；`tests/item-acquisition.test.ts` 4 tests。
+  - 世界与数据：`src/data/map.ts` 72×48 手工主图（18 容器、12 敌人、4 撤离点）+ `tests/world-map.test.ts` 19 tests；`src/core/types.ts`、`src/data/{balance,items,weapons,enemies,lootTables}.ts`。
+  - 模拟：`src/sim/RaidSimulation.ts`（~2400 行）与 `types.ts`；移动/碰撞/射击/换弹/切枪/护甲/医疗/手雷/搜刮/背包/安全箱/FSM/战争迷雾/撤离/结算；`tests/sim/**` 16 tests。
+  - 音频：`src/audio/SoundFX.ts` Web Audio 合成；13 tests。
+  - 画面与界面：`src/render/**`（地图烘焙、容器纹理解析、战争迷雾）、`src/scenes/{Boot,Base,Raid}Scene.ts`、`src/ui/**`（BaseScreen/Hud/InventoryModal/ResultScreen/Overlays/Toasts/gridView/styles）、`src/app/{App,debug,types}.ts`、`index.html`、`src/main.ts`。
+  - 验收/证据：`e2e/game-flow.spec.ts` 3 条（替换 M0-only spec）、更新 `tools/smoke-offline.mjs`、`docs/evidence/m1/report.md`、截图、`logs/verify-full.log`、`docs/evidence/reviews/m1.md`。
+- 人工修改/Lead 修正：
+  - 终止超时 platform 后由 Lead 补 `tools/*`、测试与 CI；统一 Prettier ignore 到根 `.prettierignore`。
+  - 修 `RaidSimulation.ts` 三处 TS 报错与 `no-this-alias` lint；写模拟集成测试时修正断言（24 发 = 12 弹匣 + 12 备弹；4 候选撤离点含 active 标志）。
+  - 按独立审查修：`grenade` 加入可搜刮掉落（此前零来源）；换装不再凭空造弹（旧弹匣退回 reserve、新枪只装实际备弹）；无甲受击误报「护甲破损」+ 结果页残留 toast；暂停面板加「放弃行动（按阵亡结算）」；局内拾到的破甲罐可「装入手雷栏」；Base 保底说明 12→24；GDD 明确护甲耐久为单局口径。
+  - 503 事故：simulation、frontend/scene 及后续重试曾同时掉线；已落盘代码保留，Lead 补完并跑通验证；reviewer1 完整完成独立审查。
+- 验证方式（全部真实执行，`docs/evidence/m1/logs/verify-full.log`）：
+  - `npm run verify:full` ✅：typecheck、oxlint 0、Prettier ✅、22 test files / **245 tests passed**、build ✅ `dist/game.html` 1,636,371 B（gzip 436.27 kB，sha256 `85197c1f…604a7d3`）、offline guard ✅、Playwright E2E 3/3（25.0s）✅、Chrome `file://` smoke 全 PASS（0 外链/0 console.error/0 pageerror）。
+  - 手工 Playwright 探针：真实精英击杀→「行动失败」；600s 超时→「行动超时」；安全箱物品阵亡保留、初始装备丢失；Esc 暂停/恢复/放弃；静音持久；基地拖拽；护甲装备 80/80；破片罐装入手雷栏本局可用；均 0 console error。
+- 相关提交：`fa95c77`（core/map/audio/sim）、`e2c0c27`（sim tests）、`4eed647`（M1 可玩闭环 + 前端/场景/证据）；本轮审查后修复见紧随其后的 `fix(m1)` 提交。
+
+---

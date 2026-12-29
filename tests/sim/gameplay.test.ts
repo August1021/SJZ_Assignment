@@ -36,26 +36,62 @@ describe('RaidSimulation inventory/equipment integration', () => {
     expect(gridValue(sim.secure)).toBe(getItemDef('circuit').value);
   });
 
-  it('converts ammo stacks into reserve rounds and equips a looted rifle', () => {
+  it('converts ammo stacks into reserve rounds and equips a looted rifle without creating ammo', () => {
     const sim = simWith('equip-seed');
     sim.aiEnabled = false;
     addItemToGrid(sim.backpack, 'ammo_pistol', 10, (i) => `test-ammo-${i}`);
+    addItemToGrid(sim.backpack, 'ammo_rifle', 40, (i) => `test-rifle-ammo-${i}`);
     addItemToGrid(sim.backpack, 'weapon_rifle', 1, (i) => `test-rifle-${i}`);
     const ammo = sim.backpack.items.find((s) => s.itemId === 'ammo_pistol');
+    const rifleAmmo = sim.backpack.items.find((s) => s.itemId === 'ammo_rifle');
     const rifle = sim.backpack.items.find((s) => s.itemId === 'weapon_rifle');
-    if (ammo === undefined || rifle === undefined) throw new Error('items missing');
+    if (ammo === undefined || rifleAmmo === undefined || rifle === undefined) {
+      throw new Error('items missing');
+    }
     const reserveBefore = sim.reserveAmmo['ammo_pistol'] ?? 0;
 
     expect(sim.useStackInGrid('backpack', ammo.uid)).toBe(true);
     expect(sim.reserveAmmo['ammo_pistol']).toBe(reserveBefore + 10);
     expect(getItemByUid(sim.backpack, ammo.uid)).toBeNull();
 
+    expect(sim.useStackInGrid('backpack', rifleAmmo.uid)).toBe(true);
+    expect(sim.reserveAmmo['ammo_rifle']).toBe(40);
     expect(sim.useStackInGrid('backpack', rifle.uid)).toBe(true);
     expect(sim.getSnapshot().player.weaponName).toBe('山岩步枪');
     expect(sim.getSnapshot().player.weaponSlot).toBe('primary');
     expect(sim.getSnapshot().player.magAmmo).toBe(30);
+    expect(sim.reserveAmmo['ammo_rifle']).toBe(10);
     // Stack remains in the backpack so a successful extraction persists the gun.
     expect(getItemByUid(sim.backpack, rifle.uid)).not.toBeNull();
+  });
+
+  it('does not conjure magazines when swapping between looted guns', () => {
+    const sim = simWith('swap-conservation-seed');
+    sim.aiEnabled = false;
+    addItemToGrid(sim.backpack, 'ammo_rifle', 30, () => 'swap-ar');
+    addItemToGrid(sim.backpack, 'weapon_rifle', 1, () => 'swap-rifle');
+    addItemToGrid(sim.backpack, 'weapon_smg', 1, () => 'swap-smg');
+    const rifle = sim.backpack.items.find((s) => s.itemId === 'weapon_rifle');
+    const smg = sim.backpack.items.find((s) => s.itemId === 'weapon_smg');
+    const rifleAmmo = sim.backpack.items.find((s) => s.itemId === 'ammo_rifle');
+    if (rifle === undefined || smg === undefined || rifleAmmo === undefined)
+      throw new Error('missing');
+    expect(sim.useStackInGrid('backpack', rifleAmmo.uid)).toBe(true);
+    expect(sim.useStackInGrid('backpack', rifle.uid)).toBe(true);
+    expect(sim.getSnapshot().player.magAmmo).toBe(30);
+    expect(sim.reserveAmmo['ammo_rifle']).toBe(0);
+    expect(sim.shoot()).toBe(true);
+    expect(sim.getSnapshot().player.magAmmo).toBe(29);
+    // SMG shares 9mm; only the initial 12-round budget is available for its magazine.
+    expect(sim.useStackInGrid('backpack', smg.uid)).toBe(true);
+    expect(sim.getSnapshot().player.magAmmo).toBe(12);
+    expect(sim.reserveAmmo['ammo_pistol']).toBe(0);
+    expect(sim.useStackInGrid('backpack', rifle.uid)).toBe(true);
+    expect(sim.getSnapshot().player.magAmmo).toBe(29);
+    expect(sim.reserveAmmo['ammo_rifle']).toBe(0);
+    // The 12 rounds returned from the SMG magazine must go back to the 9mm reserve.
+    expect(sim.reserveAmmo['ammo_pistol']).toBe(12);
+    expect(sim.player.weapons.sidearm?.magAmmo).toBe(12);
   });
 
   it('completes a bandage channel and cancels the same channel when moving', () => {
@@ -76,6 +112,34 @@ describe('RaidSimulation inventory/equipment integration', () => {
     expect(sim.player.channel).toBeNull();
     expect(sim.player.hp).toBe(40);
     expect(sim.medical.bandage).toBe(1);
+  });
+
+  it('loads a looted grenade stack into the quick slot so it can be thrown this raid', () => {
+    const sim = simWith('grenade-pickup-seed');
+    sim.aiEnabled = false;
+    addItemToGrid(sim.backpack, 'grenade', 2, () => 'test-grenade-stack');
+    const stack = sim.backpack.items.find((s) => s.itemId === 'grenade');
+    if (stack === undefined) throw new Error('grenade item missing');
+    expect(sim.getSnapshot().player.grenades).toBe(0);
+    expect(sim.useStackInGrid('backpack', stack.uid)).toBe(true);
+    expect(sim.getSnapshot().player.grenades).toBe(2);
+    expect(getItemByUid(sim.backpack, stack.uid)).toBeNull();
+  });
+
+  it('throws a carried grenade which damages a nearby enemy on fuse expiry', () => {
+    const save = createDefaultSave();
+    save.loadout.throwable = { grenade: 1 };
+    const sim = new RaidSimulation({ seed: 'grenade-seed', save, map });
+    sim.aiEnabled = false;
+    const enemy = sim.enemies[0];
+    if (enemy === undefined) throw new Error('enemy missing');
+    sim.player.x = enemy.x - 120;
+    sim.player.y = enemy.y;
+    expect(sim.getSnapshot().player.grenades).toBe(1);
+    expect(sim.throwGrenade(enemy.x, enemy.y)).toBe(true);
+    expect(sim.getSnapshot().player.grenades).toBe(0);
+    sim.update(1300);
+    expect(enemy.hp).toBeLessThan(enemy.maxHp);
   });
 
   it('reloads using reserve ammo and rejects reload while full', () => {

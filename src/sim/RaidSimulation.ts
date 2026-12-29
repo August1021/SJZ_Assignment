@@ -1515,6 +1515,7 @@ export class RaidSimulation {
 
   private damagePlayer(rawDamage: number, sourceX: number, sourceY: number): void {
     if (this.status !== 'running') return;
+    const armorWasActive = this.player.armorDurability > 0;
     const result = computeDamage(
       rawDamage,
       this.player.armorReduction,
@@ -1528,7 +1529,7 @@ export class RaidSimulation {
       x: sourceX,
       y: sourceY,
       value: result.damage,
-      text: result.armorBroken ? '护甲破损' : undefined,
+      text: armorWasActive && result.armorBroken ? '护甲破损' : undefined,
     });
 
     // Taking damage interrupts medical and container channels (extraction is NOT interrupted).
@@ -2092,14 +2093,43 @@ export class RaidSimulation {
       return true;
     }
 
+    if (def.category === 'throwable') {
+      if (def.id !== 'grenade') {
+        this.emitToast('该投掷物尚不能直接使用');
+        return false;
+      }
+      const removed = removeItem(grid, uid);
+      if (removed === null) return false;
+      this.grenadeCount += removed.count;
+      this.emit({
+        type: 'pickup',
+        text: `${def.name} +${removed.count}`,
+        id: def.id,
+        value: removed.count,
+      });
+      return true;
+    }
+
     if (def.category === 'weapon') {
       const weaponId = def.weaponId;
       if (weaponId === undefined || !isWeaponId(weaponId)) return false;
       const spec = WEAPON_SPECS[weaponId];
       const slot: WeaponSlotId = spec.slot === 'primary' ? 'primary' : 'sidearm';
       const existing = this.player.weapons[slot];
-      const magAmmo =
-        existing !== null && existing.weaponId === weaponId ? existing.magAmmo : spec.magazineSize;
+      let magAmmo = existing !== null && existing.weaponId === weaponId ? existing.magAmmo : 0;
+      if (existing === null || existing.weaponId !== weaponId) {
+        // Equipping a different gun never conjures rounds. Any rounds still in
+        // the replaced gun's magazine go back into the shared loose reserve; the
+        // new gun can only load what that reserve can actually supply.
+        if (existing !== null && isWeaponId(existing.weaponId)) {
+          const oldSpec = WEAPON_SPECS[existing.weaponId];
+          this.reserveAmmo[oldSpec.ammoId] =
+            (this.reserveAmmo[oldSpec.ammoId] ?? 0) + Math.max(0, existing.magAmmo);
+        }
+        const available = Math.max(0, this.reserveAmmo[spec.ammoId] ?? 0);
+        magAmmo = Math.min(spec.magazineSize, available);
+        this.reserveAmmo[spec.ammoId] = available - magAmmo;
+      }
       this.player.weapons[slot] = { weaponId, itemId: def.id, magAmmo };
       this.player.weaponSlot = slot;
       this.player.reloading = null;

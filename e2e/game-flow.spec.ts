@@ -291,7 +291,7 @@ test.describe('SJZ M1 offline single-file game flow', () => {
     expect(s.save.loadout.primaryItemUid).not.toBeNull();
     await expect(page.locator('[data-testid="loadout-primary"]')).toContainText('山岩步枪');
 
-    // Start a raid, then use the test-only abandon path (kills the sim, settles, returns base).
+    // Start a raid, pause/resume, then explicitly abandon through the real pause-menu button.
     await page.locator('[data-testid="start-raid"]').click();
     await page.waitForFunction(() => document.documentElement.dataset.sjzScreen === 'raid', null, {
       timeout: 10_000,
@@ -299,7 +299,28 @@ test.describe('SJZ M1 offline single-file game flow', () => {
     await page.waitForTimeout(300);
     const inRaid = await state(page);
     expect(inRaid.sim?.player.weaponName).toBe('山岩步枪');
-    await page.evaluate(() => window.__SJZ_DEBUG__?.returnToBase());
+
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-testid="pause-overlay"]', { state: 'visible' });
+    const paused = await state(page);
+    expect(paused.pauseOpen).toBe(true);
+    expect(paused.sim?.paused).toBe(true);
+    await page.locator('[data-testid="pause-resume"]').click();
+    await page.waitForFunction(() => window.__SJZ_DEBUG__?.getState().pauseOpen === false);
+    expect((await state(page)).sim?.paused).toBe(false);
+
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-testid="pause-abandon"]', { state: 'visible' });
+    await page.locator('[data-testid="pause-abandon"]').click();
+    await page.waitForFunction(
+      () => document.documentElement.dataset.sjzScreen === 'result',
+      null,
+      {
+        timeout: 8_000,
+      },
+    );
+    await expect(page.locator('[data-testid="result-title"]')).toContainText('行动失败');
+    await page.locator('[data-testid="result-base"]').click();
     await page.waitForFunction(() => document.documentElement.dataset.sjzScreen === 'base', null, {
       timeout: 8_000,
     });

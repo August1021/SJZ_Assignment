@@ -54,6 +54,8 @@ npm run verify:full # verify + e2e + smoke
 - [开发文档 v0.1](docs/DEVELOPMENT.md)：最初技术路线、原始规则、M0–M6 里程碑
 - [美术规范](docs/art-direction.md)：16 色色板、32px 网格、key 命名与原创性红线
 - [Phaser 4.2 API 速查](docs/notes/phaser4-api-notes.md)：v4 签名与踩坑
+- [M1 验收报告](docs/evidence/m1/report.md) · [M1 独立审查](docs/evidence/reviews/m1.md)
+- [CI 暂存说明](docs/ops/README.md)：`workflow` scope 受限时的工作流受控副本
 - [AI 开发记录](docs/ai-log.md)：过程证据（工具/任务/验证/提交）
 - [技术核查](docs/research/tech.md) · [打磨调研](docs/research/polish.md) · [13 周排期](docs/research/schedule.md)（调研原文，部分建议已被执行计划/用户约束覆盖）
 

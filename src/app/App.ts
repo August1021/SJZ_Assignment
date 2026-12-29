@@ -126,6 +126,7 @@ export class App {
       },
       toggleMute: () => this.toggleMute(),
       getMuted: () => this.save.settings.muted,
+      abandonRaid: () => this.abandonRaid(),
     });
 
     const config: Phaser.Types.Core.GameConfig = {
@@ -304,6 +305,7 @@ export class App {
     this.overlay.close();
     this.hud.hide();
     this.base.hide();
+    this.toasts.clear();
 
     this.resultView = {
       reason,
@@ -421,6 +423,20 @@ export class App {
     this.overlay.close();
     blurActiveElement();
     this.sound.play('ui');
+  }
+
+  /** Explicitly give up from the pause menu: counts as a death and shows the result screen. */
+  private abandonRaid(): void {
+    const sim = this.sim;
+    if (this.screen !== 'raid' || sim === null || sim.status !== 'running') return;
+    if (this.inventoryOpen) this.closeInventory();
+    this.pauseOpen = false;
+    this.overlay.close();
+    sim.paused = false;
+    sim.player.hp = 0;
+    sim.update(16);
+    const endedAfterAbandon: string = sim.status;
+    if (endedAfterAbandon === 'ended') this.finishRaid();
   }
 
   private skipTutorial(): void {

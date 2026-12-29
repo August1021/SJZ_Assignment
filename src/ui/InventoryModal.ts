@@ -362,9 +362,20 @@ export class InventoryModal {
       );
     }
 
-    if (def.category === 'weapon' || def.category === 'ammo' || def.category === 'medical') {
+    if (
+      def.category === 'weapon' ||
+      def.category === 'ammo' ||
+      def.category === 'medical' ||
+      def.category === 'throwable'
+    ) {
       const label =
-        def.category === 'weapon' ? '装备' : def.category === 'ammo' ? '装入备弹' : '使用';
+        def.category === 'weapon'
+          ? '装备'
+          : def.category === 'ammo'
+            ? '装入备弹'
+            : def.category === 'throwable'
+              ? '装入手雷栏'
+              : '使用';
       addButton(label, 'inv-use', 'btn primary small', () => this.useSelected(selection));
     }
     if (def.rotatable) {

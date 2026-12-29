@@ -9,6 +9,7 @@ export interface OverlayActions {
   closeHelp(): void;
   toggleMute(): void;
   getMuted(): boolean;
+  abandonRaid(): void;
 }
 
 const CONTROLS: Array<[string, string]> = [
@@ -117,6 +118,23 @@ export class PauseOverlay {
       el(
         'div',
         { class: 'overlay-actions' },
+        isPause
+          ? el(
+              'button',
+              {
+                class: 'btn ghost danger',
+                testid: 'pause-abandon',
+                attrs: {
+                  type: 'button',
+                  title: '放弃本次行动：按阵亡结算并按当前装备损失处理',
+                },
+                on: {
+                  click: () => this.actions.abandonRaid(),
+                },
+              },
+              '放弃行动（按阵亡结算）',
+            )
+          : null,
         el(
           'button',
           {
