@@ -47,7 +47,7 @@ import type { EquipSlot, ReadyInfo, ResultView, Screen, ToastKind } from './type
 const APP_TITLE = 'SJZ · 封锁区行动';
 const STAGE_WIDTH = 960;
 const STAGE_HEIGHT = 640;
-const GAME_VERSION = '0.1.0';
+const GAME_VERSION = '1.0.0';
 
 export class App {
   private readonly sound: SoundFX;

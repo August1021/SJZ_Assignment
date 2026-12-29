@@ -1,6 +1,6 @@
 {
   "name": "sjz-assignment",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "SJZ — 2D 俯视角搜刮-战斗-撤离游戏（Phaser 4 + TypeScript 7 + Vite 8，单文件离线发布）",
   "type": "module",
@@ -22,6 +22,7 @@
     "test:e2e": "node tools/run-e2e.mjs",
     "check:offline": "node tools/check-offline.mjs",
     "smoke": "node tools/smoke-offline.mjs",
+    "perf": "node tools/perf-sample.mjs",
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:offline",
     "verify:full": "npm run verify && npm run e2e && npm run smoke",
     "clean": "node tools/clean.mjs dist coverage playwright-report test-results blob-report tools/.artifacts",

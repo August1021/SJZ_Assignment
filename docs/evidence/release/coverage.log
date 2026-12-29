@@ -1,0 +1,123 @@
+
+> sjz-assignment@1.0.0 coverage
+> vitest run --coverage
+
+
+ RUN  v5.1.2 /Users/august/Desktop/WorkSpace/SJZ_Assignment
+      Coverage enabled with v8
+
+ ✓ tests/sim/smoke.test.ts (7 tests) 149ms
+ ✓ tests/core/rng.test.ts (19 tests) 271ms
+ ✓ tests/gfx/createBlockTextures.test.ts (6 tests) 354ms
+ ✓ tests/sim/fullmap.test.ts (1 test) 40ms
+ ✓ tests/gfx/catalog.test.ts (10 tests) 421ms
+ ✓ tests/audio.test.ts (13 tests) 25ms
+ ✓ tests/core/inventory.test.ts (46 tests) 21ms
+ ✓ tests/core/economy.test.ts (30 tests) 19ms
+ ✓ tests/world-map.test.ts (19 tests) 583ms
+ ✓ tests/item-acquisition.test.ts (4 tests) 38ms
+ ✓ src/render/worldTexture.test.ts (4 tests) 23ms
+ ✓ tests/gfx/palette.test.ts (8 tests) 8ms
+ ✓ tests/sim/gameplay.test.ts (8 tests) 40ms
+ ✓ tests/core/save.test.ts (7 tests) 7ms
+ ✓ src/render/fog.test.ts (6 tests) 5ms
+ ✓ tests/m0-config.test.ts (8 tests) 7ms
+ ✓ tests/core/loot.test.ts (28 tests) 939ms
+   ✓ core/loot: pickWeighted (5)
+     ✓ supports the LootEntry two-argument form and honours relative weights 370ms
+ ✓ tests/core/fsm.test.ts (3 tests) 5ms
+ ✓ tests/core/navigation.test.ts (5 tests) 6ms
+ ✓ tests/core/damage.test.ts (6 tests) 3ms
+ ✓ tests/core/extraction.test.ts (4 tests) 3ms
+ ✓ tests/gfx/preview.test.ts (3 tests) 5086ms
+   ✓ offline PNG previews (3)
+     ✓ builds the contact sheet and mock scene at documented sizes 4295ms
+     ✓ keeps checked-in preview PNGs pixel-identical to fresh generator output 786ms
+
+ Test Files  22 passed (22)
+      Tests  245 passed (245)
+   Start at  03:45:31
+   Duration  5.59s (tests 85%, import 7%, transform 4%, worker 4%)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   68.22 |    55.26 |   61.71 |   70.11 |                   
+ src               |   87.95 |       78 |   91.66 |   91.42 |                   
+  config.ts        |   87.95 |       78 |   91.66 |   91.42 | ...39,154-156,192 
+ src/app           |       0 |        0 |       0 |       0 |                   
+  App.ts           |       0 |        0 |       0 |       0 | 47-1117           
+  debug.ts         |       0 |        0 |       0 |       0 |                   
+  types.ts         |       0 |        0 |       0 |       0 |                   
+ src/art           |    96.2 |    77.77 |      96 |   96.57 |                   
+  ...d-previews.ts |   47.36 |       40 |      50 |   47.36 | 34-41,46-48       
+  contactSheet.ts  |   96.93 |       50 |     100 |     100 | 66-156            
+  mockScene.ts     |     100 |      100 |     100 |     100 |                   
+  pixelFont.ts     |     100 |    78.57 |     100 |     100 | 61,79-81          
+  png.ts           |     100 |       75 |     100 |     100 | 28                
+ src/audio         |   94.02 |    92.17 |     100 |   95.31 |                   
+  SoundFX.ts       |   94.02 |    92.17 |     100 |   95.31 | ...52,267,549,553 
+  index.ts         |       0 |        0 |       0 |       0 |                   
+ src/core          |   94.18 |    87.78 |   99.06 |   96.92 |                   
+  damage.ts        |     100 |      100 |     100 |     100 |                   
+  economy.ts       |    94.5 |    89.04 |     100 |     100 | ...18,138,146,164 
+  extraction.ts    |   95.23 |    88.67 |     100 |     100 | ...3,81-82,96,117 
+  inventory.ts     |   97.33 |    94.53 |     100 |     100 | ...02,420,423,436 
+  loot.ts          |   88.46 |    83.33 |    87.5 |   89.85 | 53,86-90,152,159  
+  navigation.ts    |   97.57 |    89.38 |     100 |   99.29 | 272               
+  rng.ts           |   96.87 |     87.5 |     100 |   96.77 | 76                
+  save.ts          |   87.71 |    76.92 |     100 |   91.48 | ...08,317,365-367 
+  types.ts         |       0 |        0 |       0 |       0 |                   
+ src/core/ai       |      90 |     87.5 |     100 |     100 |                   
+  fsm.ts           |      90 |     87.5 |     100 |     100 | 95                
+ src/data          |   88.62 |    83.56 |     100 |   89.91 |                   
+  balance.ts       |     100 |      100 |     100 |     100 |                   
+  enemies.ts       |     100 |      100 |     100 |     100 |                   
+  items.ts         |     100 |      100 |     100 |     100 |                   
+  lootTables.ts    |     100 |      100 |     100 |     100 |                   
+  map.ts           |   87.35 |    83.09 |     100 |    88.7 | ...88-889,894,899 
+  weapons.ts       |     100 |      100 |     100 |     100 |                   
+ src/gfx           |   90.78 |    74.22 |   98.46 |   93.16 |                   
+  catalog.ts       |   97.77 |    78.57 |     100 |     100 | 94-114            
+  constants.ts     |     100 |      100 |     100 |     100 |                   
+  ...ckTextures.ts |   96.77 |     92.3 |     100 |   96.55 | 121               
+  facing.ts        |     100 |      100 |     100 |     100 |                   
+  index.ts         |       0 |        0 |       0 |       0 |                   
+  palette.ts       |     100 |       90 |     100 |     100 | 135               
+  pixelBuffer.ts   |   85.71 |    68.34 |   95.23 |   89.07 | 178-201           
+  random.ts        |   95.83 |       75 |     100 |   95.65 | 58                
+  types.ts         |       0 |        0 |       0 |       0 |                   
+ src/gfx/art       |   97.39 |    87.15 |   95.04 |   98.38 |                   
+  characters.ts    |   88.88 |        0 |      80 |   85.71 | 51                
+  combatFx.ts      |   93.25 |    73.52 |     100 |   98.73 | 39                
+  containers.ts    |     100 |    88.88 |     100 |     100 | 524-525           
+  enemies.ts       |      95 |       50 |   66.66 |      95 | 123-128           
+  ground.ts        |   99.51 |    96.55 |     100 |     100 | 134-143           
+  items.ts         |     100 |      100 |     100 |     100 |                   
+  operative.ts     |   98.64 |    97.64 |     100 |    98.6 | 80-82             
+  props.ts         |     100 |      100 |     100 |     100 |                   
+  shared.ts        |   45.65 |       48 |      50 |   55.26 | ...,81-85,111-127 
+  ui.ts            |   96.15 |       75 |     100 |     100 | 34                
+  walls.ts         |   98.78 |    90.32 |     100 |     100 | 42-43,53,71,133   
+ src/render        |   41.46 |    47.69 |   26.66 |   41.62 |                   
+  baseBackdrop.ts  |       0 |        0 |       0 |       0 | 16-220            
+  ...nerTexture.ts |       0 |        0 |       0 |       0 | 13-40             
+  fog.ts           |   97.93 |    84.84 |     100 |    98.7 | 69                
+  textureSource.ts |       0 |        0 |       0 |       0 | 20-28             
+  worldTexture.ts  |   26.92 |       50 |   66.66 |   27.27 | 58-78             
+ src/sim           |   72.69 |    61.18 |   78.81 |   78.12 |                   
+  ...Simulation.ts |   72.59 |    61.18 |   78.81 |   78.02 | ...2394-2395,2448 
+  constants.ts     |     100 |      100 |     100 |     100 |                   
+  types.ts         |       0 |        0 |       0 |       0 |                   
+ src/ui            |       0 |        0 |       0 |       0 |                   
+  BaseScreen.ts    |       0 |        0 |       0 |       0 | 39-624            
+  Hud.ts           |       0 |        0 |       0 |       0 | 34-462            
+  ...ntoryModal.ts |       0 |        0 |       0 |       0 | 36-583            
+  Overlays.ts      |       0 |        0 |       0 |       0 | 15-175            
+  ResultScreen.ts  |       0 |        0 |       0 |       0 | 21-297            
+  Toasts.ts        |       0 |        0 |       0 |       0 | 11-59             
+  dom.ts           |       0 |        0 |       0 |       0 | 27-136            
+  gridView.ts      |       0 |        0 |       0 |       0 | 46-230            
+  icons.ts         |       0 |        0 |       0 |       0 | 17-43             
+-------------------|---------|----------|---------|---------|-------------------

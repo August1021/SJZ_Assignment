@@ -1,0 +1,57 @@
+{
+  "timestamp": "2026-12-29T19:44:43.513Z",
+  "build": {
+    "bytes": 1636371,
+    "sha256": "0228b300503d0fa1c4cbd6b16c7219fb89dcab4e99468207fed1709d26ae92a7"
+  },
+  "results": [
+    {
+      "browser": "firefox",
+      "ok": false,
+      "steps": [],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "requests": [],
+      "failures": [
+        "exception: browserType.launch: Failed to launch the browser process.\nBrowser logs:\n\n<launching> /tmp/sjz-playwright/firefox-1572/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile /var/folders/xt/kpl6g4lx69zfnc3l1sswyqk00000gn/T/playwright_firefoxdev_profile-iRP4sg -juggler-pipe -silent\n<launched> pid=17294\n[pid=17294][err] *** You are running in headless mode.\n[pid=17294][err] Could not find profile folder.\n[pid=17294] <process did exit: exitCode=1, signal=null>\n[pid=17294] starting temporary directories cleanup\nCall log:\n  - <launching> /tmp/sjz-playwright/firefox-1572/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile /var/folders/xt/kpl6g4lx69zfnc3l1sswyqk00000gn/T/playwright_firefoxdev_profile-iRP4sg -juggler-pipe -silent\n  - <launched> pid=17294\n  - [pid=17294][err] *** You are running in headless mode.\n  - [pid=17294][err] Could not find profile folder.\n  - [pid=17294] <process did exit: exitCode=1, signal=null>\n  - [pid=17294] starting temporary directories cleanup\n  - [pid=17294] <gracefully close start>\n  - [pid=17294] <kill>\n  - [pid=17294] <skipped force kill spawnedProcess.killed=false processClosed=true>\n  - [pid=17294] finished temporary directories cleanup\n  - [pid=17294] <gracefully close end>\n"
+      ]
+    },
+    {
+      "browser": "webkit",
+      "ok": true,
+      "steps": [
+        "boot:base",
+        "raid:hud+move",
+        "inventory:open+pause",
+        "extract:channeling",
+        "result:extracted",
+        "persistence:reload"
+      ],
+      "consoleErrors": [],
+      "pageErrors": [],
+      "requests": [
+        "file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html?test=1",
+        "file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html?test=1"
+      ],
+      "failures": [],
+      "stats": {
+        "beforeReload": {
+          "raids": 1,
+          "extracts": 1,
+          "deaths": 0,
+          "timeouts": 0,
+          "kills": 0,
+          "lootValue": 0
+        },
+        "afterReload": {
+          "raids": 1,
+          "extracts": 1,
+          "deaths": 0,
+          "timeouts": 0,
+          "kills": 0,
+          "lootValue": 0
+        }
+      }
+    }
+  ]
+}

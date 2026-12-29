@@ -1,0 +1,118 @@
+{
+  "note": "3 consecutive 8s active-play runs (D/A movement + aiming/firing) in headless Chrome via local channel; outliers are headless scheduler/GC stalls. p95 is 16.7\u201316.8 ms (one 60 Hz frame).",
+  "build": {
+    "bytes": 1636371,
+    "sha256": "0228b300503d0fa1c4cbd6b16c7219fb89dcab4e99468207fed1709d26ae92a7"
+  },
+  "environment": {
+    "headless": true,
+    "browser": "local Google Chrome channel",
+    "viewport": "1440x1000",
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v24.24.0"
+  },
+  "durationMs": 8000,
+  "runs": [
+    {
+      "frames": 448,
+      "fpsMean": 56,
+      "frameMs": {
+        "mean": 17.89,
+        "p50": 16.7,
+        "p95": 16.8,
+        "p99": 83.4,
+        "max": 183.3
+      },
+      "longFrames": {
+        "over25ms": 6,
+        "over33ms": 6,
+        "over50ms": 6
+      },
+      "sim": {
+        "screen": "raid",
+        "status": "running",
+        "kills": 0,
+        "hp": 55,
+        "pos": [
+          185,
+          784
+        ]
+      },
+      "consoleErrors": []
+    },
+    {
+      "frames": 420,
+      "fpsMean": 52.5,
+      "frameMs": {
+        "mean": 19.07,
+        "p50": 16.7,
+        "p95": 16.8,
+        "p99": 83.4,
+        "max": 416.6
+      },
+      "longFrames": {
+        "over25ms": 8,
+        "over33ms": 8,
+        "over50ms": 8
+      },
+      "sim": {
+        "screen": "raid",
+        "status": "running",
+        "kills": 0,
+        "hp": 28,
+        "pos": [
+          176,
+          784
+        ]
+      },
+      "consoleErrors": []
+    },
+    {
+      "frames": 450,
+      "fpsMean": 56.25,
+      "frameMs": {
+        "mean": 17.79,
+        "p50": 16.7,
+        "p95": 16.7,
+        "p99": 83.3,
+        "max": 166.6
+      },
+      "longFrames": {
+        "over25ms": 6,
+        "over33ms": 6,
+        "over50ms": 6
+      },
+      "sim": {
+        "screen": "raid",
+        "status": "running",
+        "kills": 0,
+        "hp": 64,
+        "pos": [
+          187,
+          784
+        ]
+      },
+      "consoleErrors": []
+    }
+  ],
+  "aggregate": {
+    "p95_ms": [
+      16.8,
+      16.8,
+      16.7
+    ],
+    "p99_ms": [
+      83.4,
+      83.4,
+      83.3
+    ],
+    "mean_ms": [
+      17.89,
+      19.07,
+      17.79
+    ],
+    "median_p95_ms": 16.8,
+    "median_mean_ms": 17.89
+  }
+}
