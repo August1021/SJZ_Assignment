@@ -1,0 +1,7 @@
+
+> sjz-assignment@0.1.0 check:offline
+> node tools/check-offline.mjs
+
+[offline] dist/game.html: 1387227 bytes
+[offline] inline script tags: 1
+[offline] PASS — no external tag/import references detected.

@@ -41,3 +41,51 @@
 - 人工修改：无；新增的方块风格、离线单文件、可追踪交付约束来自用户。
 - 验证方式：结合前序全量文档阅读交叉检查；`git diff` 与链接/路径核对；本阶段不改代码、不运行游戏测试。
 - 相关提交：`docs: 添加开发执行计划与协作规范`（本次提交，见 `git log`）。
+
+---
+
+### 2026-12-30 ｜ M0 工程、方块美术与离线验收
+
+- 使用工具/模型：DeepSeek Harness 子智能体集群（platform、art/art2、qa2、api-notes/Lead；core-rules、core-inventory、world、audio 同步启动的 M1 任务不包含在本 M0 提交中）
+- 需求：按执行计划完成 M0：精确锁定工具链、建立 Vite+TS+Phaser 工程、单文件离线交付、方块风格程序化美术、E2E/离线验收与独立审查。
+- AI 产出：
+  - `platform`：package/lock、TS 严格配置、Vite singlefile、M0 方块场景、smoke；因超时由 Lead 中断，Lead 补齐 `tools/{lint,check-offline,clean}.mjs`、tests、CI 和收口。
+  - `art` → `art2`：`src/gfx/**` 90 张程序化方块纹理 + 5 别名、`src/gfx/createBlockTextures.ts`、预览生成器与样张、`docs/art-direction.md`、`tests/gfx/**`（27 tests）；art 被 503 中断后由 art2 续完。
+  - `qa2`：`playwright.config.ts`、`e2e/m0-offline.spec.ts`（2 条）、`tools/run-e2e.mjs`、`docs/evidence/m0/report.md`、`docs/evidence/reviews/m0.md` 与 logs/截图；qa 原实例被 503 中断后重启。
+  - Lead：`docs/GDD.md`、`docs/notes/phaser4-api-notes.md`、CI workflow 草稿（保留本地，待 workflow scope）、README 更新与提交。
+- 人工修改/Lead 修正：将 platform 未落盘的 lint/test 工具补齐；修复 check-offline 对 Phaser 运行时 canvas 的错误静态假设为检查挂载点；统一 Prettier；QA 的 P1-1/P1-2 修复（CI 加 E2E、prettier ignore 目录写法）已做在本地 workflow/tools 中。
+- 验证方式：
+  - `npm run typecheck` ✅；`npm run lint` ✅（0 warning/0 error）
+  - M0 定向单测 35/35 ✅（m0-config 8 + gfx 27）
+  - `npm run build` ✅ → `dist/game.html` 1,387,227 bytes
+  - `npm run check:offline`、`npm run smoke`、`npm run e2e`（2 passed）✅
+  - 后续 M1 core/map 引入后全量 `npm test` 213/213 通过（此数值属于后续任务状态，不在 M0 提交内）
+- 屏障/例外：GitHub OAuth token 没有 `workflow` scope，推送含 CI workflow 的提交被 GitHub 拒绝；已从 M0 提交撤回 workflow 并推送其余 76 个文件到 `feat/m0-foundation`，CI 文件留在本地待授权后补交。
+- 相关提交：`2dffb6e feat(m0): 建立离线单文件工程与方块美术基线`（分支 `feat/m0-foundation`，PR #2）。
+
+---
+
+---
+
+### 2026-12-30 ｜ M1：基地—局内—搜刮—撤离可玩闭环
+
+- 使用工具/模型：DeepSeek Harness 子智能体集群（core-inventory、core-rules、world、audio、simulation；scene2/frontend2 在 503 中断前落盘主体，Lead 接手联调；reviewer1 独立审查）。并发口径：总并发 8（含 Lead）。
+- 需求（用户原话）："我现在并发上限是8，所以只开了8，开始开发吧"；按已确认执行计划、GDD 与文档，用子智能体集群开发，所有操作可追踪并提交 GitHub。
+- AI 产出：
+  - 纯逻辑：`src/core/{rng,inventory,loot,economy,damage,extraction,save,navigation,ai/fsm}.ts`，148 core tests；`tests/item-acquisition.test.ts` 4 tests。
+  - 世界与数据：`src/data/map.ts` 72×48 手工主图（18 容器、12 敌人、4 撤离点）+ `tests/world-map.test.ts` 19 tests；`src/core/types.ts`、`src/data/{balance,items,weapons,enemies,lootTables}.ts`。
+  - 模拟：`src/sim/RaidSimulation.ts`（~2400 行）与 `types.ts`；移动/碰撞/射击/换弹/切枪/护甲/医疗/手雷/搜刮/背包/安全箱/FSM/战争迷雾/撤离/结算；`tests/sim/**` 16 tests。
+  - 音频：`src/audio/SoundFX.ts` Web Audio 合成；13 tests。
+  - 画面与界面：`src/render/**`（地图烘焙、容器纹理解析、战争迷雾）、`src/scenes/{Boot,Base,Raid}Scene.ts`、`src/ui/**`（BaseScreen/Hud/InventoryModal/ResultScreen/Overlays/Toasts/gridView/styles）、`src/app/{App,debug,types}.ts`、`index.html`、`src/main.ts`。
+  - 验收/证据：`e2e/game-flow.spec.ts` 3 条（替换 M0-only spec）、更新 `tools/smoke-offline.mjs`、`docs/evidence/m1/report.md`、截图、`logs/verify-full.log`、`docs/evidence/reviews/m1.md`。
+- 人工修改/Lead 修正：
+  - 终止超时 platform 后由 Lead 补 `tools/*`、测试与 CI；统一 Prettier ignore 到根 `.prettierignore`。
+  - 修 `RaidSimulation.ts` 三处 TS 报错与 `no-this-alias` lint；写模拟集成测试时修正断言（24 发 = 12 弹匣 + 12 备弹；4 候选撤离点含 active 标志）。
+  - 按独立审查修：`grenade` 加入可搜刮掉落（此前零来源）；换装不再凭空造弹（旧弹匣退回 reserve、新枪只装实际备弹）；无甲受击误报「护甲破损」+ 结果页残留 toast；暂停面板加「放弃行动（按阵亡结算）」；局内拾到的破甲罐可「装入手雷栏」；Base 保底说明 12→24；GDD 明确护甲耐久为单局口径。
+  - 503 事故：simulation、frontend/scene 及后续重试曾同时掉线；已落盘代码保留，Lead 补完并跑通验证；reviewer1 完整完成独立审查。
+- 验证方式（全部真实执行，`docs/evidence/m1/logs/verify-full.log`）：
+  - `npm run verify:full` ✅：typecheck、oxlint 0、Prettier ✅、22 test files / **245 tests passed**、build ✅ `dist/game.html` 1,636,371 B（gzip 436.27 kB，sha256 `85197c1f…604a7d3`）、offline guard ✅、Playwright E2E 3/3（25.0s）✅、Chrome `file://` smoke 全 PASS（0 外链/0 console.error/0 pageerror）。
+  - 手工 Playwright 探针：真实精英击杀→「行动失败」；600s 超时→「行动超时」；安全箱物品阵亡保留、初始装备丢失；Esc 暂停/恢复/放弃；静音持久；基地拖拽；护甲装备 80/80；破片罐装入手雷栏本局可用；均 0 console error。
+- 相关提交：`fa95c77`（core/map/audio/sim）、`e2c0c27`（sim tests）、`4eed647`（M1 可玩闭环 + 前端/场景/证据）；本轮审查后修复见紧随其后的 `fix(m1)` 提交。
+
+---

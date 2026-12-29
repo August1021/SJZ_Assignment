@@ -1,0 +1,19 @@
+
+> sjz-assignment@0.1.0 build
+> npm run typecheck && vite build
+
+
+> sjz-assignment@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 9 modules transformed.
+rendering chunks...
+[plugin vite:singlefile]
+
+[plugin vite:singlefile] Inlining: index-DnkJ95Cr.js
+computing gzip size...
+dist/game.html  1,387.22 kB │ gzip: 364.76 kB
+
+✓ built in 234ms

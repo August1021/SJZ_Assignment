@@ -1,0 +1,4 @@
+Listing tests:
+  [chromium-file-offline] › m0-offline.spec.ts:86:3 › M0 offline single-file delivery › file:// boots to a visible non-blank 960x640 canvas with 0 external links and 0 errors
+  [chromium-file-offline] › m0-offline.spec.ts:164:3 › M0 offline single-file delivery › ArrowRight moves the player one grid cell and R resets position/steps
+Total: 2 tests in 1 file

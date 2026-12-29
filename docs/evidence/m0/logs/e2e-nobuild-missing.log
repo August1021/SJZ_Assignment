@@ -1,0 +1,5 @@
+
+> sjz-assignment@0.1.0 e2e
+> node tools/run-e2e.mjs --no-build
+
+[e2e] dist/game.html is missing. Run npm run build first (or omit --no-build).

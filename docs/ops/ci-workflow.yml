@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22.22.2
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Typecheck (TypeScript 7)
+        run: npm run typecheck
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      - name: Formatting check
+        run: npm run format:check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Single-file production build
+        run: npm run build
+
+      - name: Static offline-delivery guard
+        run: npm run check:offline
+
+      - name: Install Playwright Chromium for headless file:// smoke
+        run: npx playwright install --with-deps chromium
+
+      - name: Offline single-file smoke (file://, zero external requests)
+        run: npm run smoke
+
+      - name: Offline Playwright E2E
+        run: npm run e2e
+
+      - name: Upload single-file build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sjz-game-html
+          path: |
+            dist/game.html
+            tools/.artifacts/smoke-summary.json
+            tools/.artifacts/m1-base.png
+            tools/.artifacts/m1-raid.png
+            tools/.artifacts/m1-inventory.png
+            tools/.artifacts/e2e-base.png
+            tools/.artifacts/e2e-raid.png
+            tools/.artifacts/e2e-inventory.png
+            tools/.artifacts/e2e-loot-taken.png
+            tools/.artifacts/e2e-result.png
+          if-no-files-found: warn

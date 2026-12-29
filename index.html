@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="SJZ — 2D 俯视角搜刮-交火-撤离游戏：基地整备、进入封锁区、搜刮物资并在 10 分钟内撤离。单文件离线运行。"
+    />
+    <title>SJZ · 封锁区行动</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #0b0e13;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+      }
+      body {
+        background:
+          radial-gradient(1100px 520px at 50% -12%, rgba(47, 196, 255, 0.1), transparent 68%),
+          radial-gradient(900px 460px at 92% 108%, rgba(242, 178, 51, 0.06), transparent 70%),
+          #0b0e13;
+        color: #e8edf4;
+        font-family:
+          'PingFang SC',
+          'Hiragino Sans GB',
+          'Microsoft YaHei',
+          'Noto Sans SC',
+          system-ui,
+          -apple-system,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #app {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        min-height: 100vh;
+        padding: 8px 16px;
+      }
+      .page-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        width: min(100%, 960px);
+        min-height: 30px;
+      }
+      .page-brand {
+        display: flex;
+        align-items: baseline;
+        gap: 9px;
+        white-space: nowrap;
+      }
+      .page-mark {
+        align-self: center;
+        width: 14px;
+        height: 14px;
+        background: #2fc4ff;
+        clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%);
+        box-shadow: 0 0 14px rgba(47, 196, 255, 0.55);
+      }
+      .page-name {
+        font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-weight: 800;
+        font-size: 20px;
+        letter-spacing: 0.18em;
+      }
+      .page-sub {
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        color: #8a96a8;
+      }
+      .page-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        color: #8a96a8;
+        white-space: nowrap;
+      }
+      .page-meta .chip {
+        padding: 2px 8px;
+        border: 1px solid #2e3846;
+        border-radius: 2px;
+        background: rgba(28, 34, 44, 0.72);
+        color: #8a96a8;
+      }
+      .page-meta .chip:first-child {
+        border-color: rgba(242, 178, 51, 0.4);
+        color: #f2b233;
+      }
+      .stage {
+        position: relative;
+        width: min(100%, 960px, calc((100vh - 112px) * 1.5));
+        aspect-ratio: 3 / 2;
+        background: #0b0e13;
+        overflow: hidden;
+        box-shadow:
+          0 0 0 1px #2e3846,
+          0 0 0 2px #0b0e13,
+          0 24px 70px rgba(0, 0, 0, 0.55);
+      }
+      #game {
+        position: absolute;
+        inset: 0;
+      }
+      #game canvas {
+        display: block;
+        image-rendering: pixelated;
+      }
+      #ui-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      #boot-status {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: #0b0e13;
+        color: #8a96a8;
+        font-size: 13px;
+        letter-spacing: 0.06em;
+        text-align: center;
+        transition: opacity 180ms ease-out;
+      }
+      html[data-sjz-ready='true'] #boot-status {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      html[data-sjz-error='true'] #boot-status,
+      html[data-sjz-timeout='true'] #boot-status {
+        color: #f2b233;
+      }
+      .page-foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: min(100%, 960px);
+        min-height: 20px;
+        font-size: 11px;
+        letter-spacing: 0.02em;
+        color: #8a96a8;
+      }
+      .page-foot .sep {
+        color: #4a5568;
+      }
+      .page-foot kbd {
+        display: inline-block;
+        margin-right: 2px;
+        padding: 0 4px 1px;
+        border: 1px solid #2e3846;
+        border-bottom-width: 2px;
+        border-radius: 2px;
+        background: #1c222c;
+        color: #e8edf4;
+        font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+        font-size: 10px;
+      }
+      noscript {
+        display: block;
+        padding: 16px;
+        color: #f2b233;
+        text-align: center;
+      }
+      @media (max-width: 700px) {
+        .page-meta {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header class="page-head">
+        <div class="page-brand">
+          <span class="page-mark" aria-hidden="true"></span>
+          <span class="page-name">SJZ</span>
+          <span class="page-sub">封锁区行动</span>
+        </div>
+        <div class="page-meta">
+          <span class="chip">搜刮 · 交火 · 撤离</span>
+          <span class="chip">单文件离线</span>
+          <span class="chip">v0.1.0</span>
+        </div>
+      </header>
+
+      <main class="stage" id="stage" aria-label="SJZ 封锁区行动游戏舞台">
+        <div id="game" aria-label="SJZ 游戏画面"></div>
+        <div id="ui-layer"></div>
+        <div id="boot-status" role="status">正在载入封锁区…</div>
+      </main>
+
+      <footer class="page-foot">
+        <span><kbd>WASD</kbd> 移动</span>
+        <span class="sep">·</span>
+        <span>鼠标瞄准 / <kbd>左键</kbd> 射击</span>
+        <span class="sep">·</span>
+        <span><kbd>R</kbd> 换弹</span>
+        <span class="sep">·</span>
+        <span><kbd>Shift</kbd> 冲刺</span>
+        <span class="sep">·</span>
+        <span><kbd>E</kbd> 搜刮 / 撤离</span>
+        <span class="sep">·</span>
+        <span><kbd>Tab</kbd> 背包</span>
+        <span class="sep">·</span>
+        <span><kbd>1</kbd>/<kbd>2</kbd> 切枪</span>
+        <span class="sep">·</span>
+        <span><kbd>3</kbd>/<kbd>4</kbd> 医疗 / 手雷</span>
+        <span class="sep">·</span>
+        <span><kbd>Esc</kbd> 暂停</span>
+      </footer>
+    </div>
+
+    <noscript>需要启用 JavaScript 与 WebGL 才能运行 SJZ 封锁区行动。</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

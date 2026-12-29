@@ -1,0 +1,13 @@
+
+> sjz-assignment@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /Users/august/Desktop/WorkSpace/SJZ_Assignment
+
+ ✓ tests/m0-config.test.ts (8 tests) 5ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  01:10:55
+   Duration  109ms (import 40%, tests 25%, transform 23%, worker 12%)
