@@ -1,0 +1,34 @@
+
+> sjz-assignment@0.1.0 e2e
+> node tools/run-e2e.mjs
+
+[e2e] dist/game.html missing — running npm run build once...
+
+> sjz-assignment@0.1.0 build
+> npm run typecheck && vite build
+
+
+> sjz-assignment@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 9 modules transformed.
+rendering chunks...
+[plugin vite:singlefile]
+
+[plugin vite:singlefile] Inlining: index-DnkJ95Cr.js
+computing gzip size...
+dist/game.html  1,387.22 kB │ gzip: 364.76 kB
+
+✓ built in 222ms
+[e2e] target: file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html
+
+Running 2 tests using 1 worker
+
+(node:54667) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chrome-file-offline] › e2e/m0-offline.spec.ts:86:3 › M0 offline single-file delivery › file:// boots to a visible non-blank 960x640 canvas with 0 external links and 0 errors (4.3s)
+  ✓  2 [chrome-file-offline] › e2e/m0-offline.spec.ts:164:3 › M0 offline single-file delivery › ArrowRight moves the player one grid cell and R resets position/steps (1.1s)
+
+  2 passed (6.2s)

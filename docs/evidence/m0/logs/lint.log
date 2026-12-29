@@ -1,0 +1,6 @@
+
+> sjz-assignment@0.1.0 lint
+> node tools/lint.mjs
+
+Found 0 warnings and 0 errors.
+Finished in 6ms on 40 files with 96 rules using 8 threads.

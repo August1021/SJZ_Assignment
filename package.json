@@ -1,0 +1,44 @@
+{
+  "name": "sjz-assignment",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SJZ — 2D 俯视角搜刮-战斗-撤离游戏（Phaser 4 + TypeScript 7 + Vite 8，单文件离线发布）",
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "lint": "node tools/lint.mjs",
+    "format": "prettier --write . --ignore-path tools/.prettierignore",
+    "format:check": "prettier --check . --ignore-path tools/.prettierignore",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "e2e": "node tools/run-e2e.mjs",
+    "test:e2e": "node tools/run-e2e.mjs",
+    "check:offline": "node tools/check-offline.mjs",
+    "smoke": "node tools/smoke-offline.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:offline",
+    "verify:full": "npm run verify && npm run e2e && npm run smoke",
+    "clean": "node tools/clean.mjs dist coverage playwright-report test-results blob-report tools/.artifacts",
+    "clean:test": "node tools/clean.mjs coverage playwright-report test-results tools/.artifacts"
+  },
+  "dependencies": {
+    "phaser": "4.2.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.7",
+    "@vitest/coverage-v8": "5.1.2",
+    "oxlint": "1.96.0",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  }
+}

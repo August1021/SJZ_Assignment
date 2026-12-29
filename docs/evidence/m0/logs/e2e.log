@@ -1,0 +1,14 @@
+
+> sjz-assignment@0.1.0 e2e
+> node tools/run-e2e.mjs
+
+[e2e] target: file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html
+
+Running 2 tests using 1 worker
+
+(node:53619) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chrome-file-offline] › e2e/m0-offline.spec.ts:86:3 › M0 offline single-file delivery › file:// boots to a visible non-blank 960x640 canvas with 0 external links and 0 errors (4.8s)
+  ✓  2 [chrome-file-offline] › e2e/m0-offline.spec.ts:164:3 › M0 offline single-file delivery › ArrowRight moves the player one grid cell and R resets position/steps (1.2s)
+
+  2 passed (6.8s)

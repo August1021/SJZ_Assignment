@@ -1,0 +1,18 @@
+
+> sjz-assignment@0.1.0 format:check
+> prettier --check . --ignore-path tools/.prettierignore
+
+Checking formatting...
+[warn] src/art/contactSheet.ts
+[warn] src/art/png.ts
+[warn] src/core/extraction.ts
+[warn] src/gfx/art/combatFx.ts
+[warn] src/gfx/art/containers.ts
+[warn] src/gfx/art/enemies.ts
+[warn] src/gfx/art/ground.ts
+[warn] src/gfx/art/operative.ts
+[warn] src/gfx/art/shared.ts
+[warn] src/gfx/catalog.ts
+[warn] src/gfx/types.ts
+[warn] tools/.artifacts/smoke-summary.json
+[warn] Code style issues found in 12 files. Run Prettier with --write to fix.

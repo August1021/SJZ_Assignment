@@ -1,0 +1,37 @@
+
+> sjz-assignment@0.1.0 smoke
+> node tools/smoke-offline.mjs
+
+[smoke] file:// file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html
+[smoke] dist/game.html: 1387227 bytes  sha256=d8d2003956664ec41c684871a2cb336b3ad276734b76464dca803a34a58e2d0d
+[smoke] browser: channel:'chrome'
+  PASS  file:// 页面加载（无 HTTP 状态依赖）
+[smoke] canvas: {"width":960,"height":640,"cssWidth":960,"cssHeight":640,"ready":true,"title":"SJZ · M0 方块启动场景","bootStatusVisible":false}
+  PASS  canvas 已挂载
+  PASS  canvas 逻辑分辨率 960×640
+  PASS  canvas 在视口内可见（CSS 尺寸 > 0）
+  PASS  html[data-sjz-ready="true"] 已置位
+  PASS  启动遮罩已隐藏
+[smoke] snapshot(before): {"ready":true,"scene":"M0Block","tileSize":32,"cols":30,"rows":20,"start":{"col":14,"row":10},"player":{"col":14,"row":10,"x":464,"y":336,"steps":0,"lastDirection":null,"moving":false}}
+  PASS  window.__SJZ_M0__.snapshot().ready === true
+  PASS  玩家出生于 (14,10)
+  PASS  初始步数 0
+  PASS  启动画面截图非空（189599 bytes → tools/.artifacts/m0-smoke.png）
+[smoke] snapshot(after →): {"ready":true,"scene":"M0Block","tileSize":32,"cols":30,"rows":20,"start":{"col":14,"row":10},"player":{"col":15,"row":10,"x":496,"y":336,"steps":1,"lastDirection":"right","moving":false}}
+  PASS  按 → 后玩家移动到 (15,10)
+  PASS  步数 +1
+  PASS  lastDirection === right
+  PASS  位移完成后像素坐标为 (496,336)［(15,10) 格中心］
+  PASS  移动后截图非空（190225 bytes）
+  PASS  按 A 键回退到 (14,10) 生效（WASD 映射有效）
+  PASS  A 移动完成后像素坐标回到 (464,336)
+[smoke] snapshot(reset R): {"ready":true,"scene":"M0Block","tileSize":32,"cols":30,"rows":20,"start":{"col":14,"row":10},"player":{"col":14,"row":10,"x":464,"y":336,"steps":0,"lastDirection":null,"moving":false}}
+  PASS  按 R 复位到 (14,10)，步数归零
+[smoke] requests (1): ["file:///Users/august/Desktop/WorkSpace/SJZ_Assignment/dist/game.html"]
+  PASS  0 个 http(s)/ws 外部请求（实际 0）
+  PASS  0 个失败请求（实际 0）
+  PASS  0 条 console.error（实际 0）
+  PASS  0 个未捕获页面异常（实际 0）
+[smoke] console messages: 0 []
+
+[smoke] PASS — file:// 离线打开、画面可见、输入生效、0 外链、0 console error。
